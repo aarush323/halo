@@ -25,6 +25,8 @@ import random
 import sys
 import threading
 import time
+import zlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import Decimal
 from pathlib import Path
@@ -69,6 +71,8 @@ except ImportError:  # pragma: no cover - bare-script invocation outside the rep
         extract_python_code_block,
         sanitize_sft_answer,
     )
+
+from competition.scripts.smpo_pair_builder import select_contrastive_pair  # noqa: E402
 
 logger = logging.getLogger("pipeline.teachers")
 
@@ -514,24 +518,38 @@ def cmd_generate(args: argparse.Namespace) -> None:
                 len(rows), out_path, guard.total_usd)
 
 
+def needs_repair(row: dict[str, Any]) -> bool:
+    """A non-infrastructure row that failed static, compile or 4-dist correctness, or ran slower than the reference."""
+    if row.get("infra_invalid") or row.get("EPISODE_INVALID"):
+        return False
+    if not (row.get("compile_ok") and row.get("correct_4dist")):
+        return True
+    speedup = row.get("speedup_tf32_median")
+    return isinstance(speedup, (int, float)) and speedup < 1.0
+
+
 def cmd_repair(args: argparse.Namespace) -> None:
     """Turn-2 repair conversations for failed/slow verified candidates."""
     verified = read_jsonl(Path(args.verified))
     if not verified:
         raise SystemExit(f"no verified rows found at {args.verified}")
-    failures = [
-        row for row in verified
-        if row.get("compile_ok") is False or (isinstance(row.get("speedup_tf32_median"), (int, float))
-                                              and row["speedup_tf32_median"] < 1.0)
-    ]
+    failures = sorted(
+        (row for row in verified if needs_repair(row)),
+        key=lambda r: (bool(r.get("compile_ok") and r.get("correct_4dist")), not r.get("compile_ok")),
+    )
     if not failures:
         raise SystemExit("no failed/slow candidates to repair")
     weights = _parse_teacher_spec(args.teacher_weights)
     env = load_env()
     out_path = TEACHERS_DIR / "repair_candidates.jsonl"
-    done = checkpoint_keys(out_path, "candidate_id")
+    completed = {r["candidate_id"]: r for r in read_jsonl(out_path)}
+    done = set(completed)
     jobs: list[tuple[Any, ...]] = []
+    per_task = Counter(str(r.get("task_id") or cid) for cid, r in completed.items())
     for row in failures:
+        tid = str(row.get("task_id") or row.get("candidate_id"))
+        if per_task[tid] >= args.max_per_task:
+            continue
         cid = row.get("candidate_id") or f"{row.get('task_id', 'task')}-{row.get('tag', '')}"
         if cid in done:
             continue
@@ -544,6 +562,8 @@ def cmd_repair(args: argparse.Namespace) -> None:
         prompt = build_repair_feedback_prompt(ref, prev, feedback)
         assert len(prompt) < 4000
         jobs.append((row, cid, prompt))
+        done.add(cid)
+        per_task[tid] += 1
     guard = CostGuard(args.max_usd)
     clients = {m: make_nebius_client(env, m) for m in weights}
     models = list(weights)
@@ -551,7 +571,7 @@ def cmd_repair(args: argparse.Namespace) -> None:
 
     def worker(job):
         row, cid, prompt = job
-        model = models[hash(cid) % len(models)]
+        model = models[zlib.crc32(cid.encode()) % len(models)]
         turn1 = row.get("turn1_prompt") or row.get("prompt") or row.get("user_prompt") or ""
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
@@ -595,11 +615,9 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
         by_task.setdefault(str(row.get("task_id", f"task-{index}")), []).append(row)
     pairs: list[tuple[str, dict[str, Any], dict[str, Any], str]] = []
     for key, rows in by_task.items():
-        if len(rows) < 2:
-            continue
-        rows = sorted(rows, key=lambda r: float(r["speedup_tf32_median"]))
-        k1, k2 = rows[0], rows[-1]
-        if float(k2["speedup_tf32_median"]) > float(k1["speedup_tf32_median"]):
+        pair = select_contrastive_pair(rows)
+        if pair is not None:
+            k1, k2 = pair
             pairs.append((key, k1, k2, k1.get("ref_code") or k1.get("reference_code") or ""))
     if not pairs:
         raise SystemExit("no tasks with >=2 verified correct kernels of differing speed")
@@ -619,7 +637,7 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
         prompt = build_contrastive_l1_prompt(
             ref, k1["code"], _compact_stats(k1), k2["code"], _compact_stats(k2),
         )
-        model = models[hash(key) % len(models)]
+        model = models[zlib.crc32(key.encode()) % len(models)]
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
             temperature=args.temperature, max_tokens=args.max_tokens,
@@ -654,6 +672,7 @@ def _compact_stats(row: dict[str, Any]) -> dict[str, Any]:
         "correct": row.get("correct_4dist"),
         "speedup": row.get("speedup_tf32_median"),
         "time_ms": row.get("time_ms"),
+        "custom_fraction": row.get("custom_fraction"),
         "regs": row.get("num_regs"),
         "lmem": row.get("lmem"),
         "smem": row.get("smem"),
@@ -691,6 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("repair", help="turn-2 repair of failed/slow verified candidates")
     common(p)
+    p.add_argument("--max-per-task", type=int, default=2)
     p.add_argument("--verified", default=str(TEACHERS_DIR / "verified_direct.jsonl"))
     p.add_argument("--teacher-weights", default="deepseek-ai/DeepSeek-V4-Pro-0813:2,"
                      "deepseek-ai/DeepSeek-V4.1-Flash-1017:2,zai-org/GLM-5.4:2")

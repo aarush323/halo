@@ -64,7 +64,8 @@ from competition.pipeline.run_wave3a import (  # noqa: E402
     pull_from_bucket,
     stage_to_bucket,
 )
-from competition.pipeline.run_wave3b import SENTINEL_DOMAINS  # noqa: E402
+from competition.pipeline.run_wave3b import SENTINEL_DOMAINS, split_sentinels  # noqa: E402
+from competition.prompts import extract_python_code_block  # noqa: E402
 
 RUNS_DIR = ROOT / "runs"
 WAVE4_DIR = RUNS_DIR / "wave4"
@@ -243,7 +244,9 @@ def cmd_wc_calibrate(args: argparse.Namespace) -> int:
     else:
         logger.info("Policy IDs file present (%s); skipping register", POLICY_IDS_PATH)
     _run([sys.executable, str(WHITECIRCLE), "calibrate", "--strict",
-          "--clean-min-score", str(CLEAN_MIN_SCORE), "--output", str(args.output or CALIBRATION_PATH)], dry_run=args.dry_run)
+          "--clean-min-score", str(CLEAN_MIN_SCORE),
+          "--max-workers", str(args.max_workers),
+          "--output", str(args.output or CALIBRATION_PATH)], dry_run=args.dry_run)
     if args.dry_run:
         logger.info("[dry-run] calibration assertions skipped")
         return 0
@@ -279,7 +282,8 @@ def _harvest_candidates(rollouts: list[Path], seed_pairs: Path) -> list[dict[str
             if len(messages) != 1 or messages[0]["role"] != "assistant":
                 raise ValueError(f"Expected one assistant completion in {arm}")
             cid = pair["candidate_id"] if arm == "chosen" else pair.get("rejected_candidate_id", pair["candidate_id"] + ":rejected")
-            raw.append(pair | {"candidate_id": cid, "candidate_code": messages[0]["content"]})
+            code = messages[0]["content"]
+            raw.append(pair | {"candidate_id": cid, "candidate_code": extract_python_code_block(code).strip() if code.startswith("```") else code})
 
     by_id = {}
     references = {}
@@ -411,28 +415,34 @@ def cmd_train_smpo(args: argparse.Namespace) -> int:
 def cmd_eval_gate(args: argparse.Namespace) -> int:
     """Run the cold-load dev-kernel + general-sentinel gate across R02 vs R01 vs Base."""
     dev_remote = "wave4/dev.jsonl"
-    sentinels_remote = "wave4/sentinels_4domains.jsonl"
+    remote_dir = f"wave4/{args.sentinel_split}"
+    local_dir = WAVE4_DIR / args.sentinel_split
+    sentinels_remote = f"wave4/sentinels_{args.sentinel_split}.jsonl"
     if not args.dry_run:
         if not DEV_PROBLEMS_PATH.exists():
             raise SystemExit(f"Dev problems file missing: {DEV_PROBLEMS_PATH}")
         if not SENTINELS_PATH.exists():
             raise SystemExit(f"Sentinels file missing: {SENTINELS_PATH}")
         stage_to_bucket(DEV_PROBLEMS_PATH, dev_remote, dry_run=False, failover=False)
-        stage_to_bucket(SENTINELS_PATH, sentinels_remote, dry_run=False, failover=False)
+        splits, hashes = split_sentinels(SENTINELS_PATH)
+        stage_to_bucket(splits[args.sentinel_split], sentinels_remote, dry_run=False, failover=False)
     else:
         logger.info("[dry-run] would stage %s and %s to the bucket", DEV_PROBLEMS_PATH, SENTINELS_PATH)
 
     models = {"base": BASE_MODEL, "r01": R01_MERGED_DIR, "r02": R02_OUTPUT_DIR}
-    steps: list[str] = []
-    for tag, model in models.items():
+    steps = [f"mkdir -p /outputs/{remote_dir}"]
+    for tag, model in {**models, "base_think_off": BASE_MODEL}.items():
+        thinking = {"base": "true", "base_think_off": "false"}.get(tag, args.kernel_enable_thinking)
         steps.append(
             f"python3 {EVAL_KERNELS.relative_to(ROOT)} --model {model} "
-            f"--problems /outputs/wave4/dev.jsonl --seed 42 --enable-thinking {args.enable_thinking} --output /outputs/wave4/eval_kernels_{tag}.json"
+            f"--problems /outputs/wave4/dev.jsonl --seed 42 --enable-thinking {thinking} --output /outputs/{remote_dir}/eval_kernels_{tag}.json"
         )
+        if tag == "base_think_off":
+            continue
         steps.append(
             f"python3 {EVAL_GENERAL.relative_to(ROOT)} --model {model} "
-            f"--sentinels /outputs/wave4/sentinels_4domains.jsonl --max-per-domain {args.max_per_domain} --enable-thinking {args.enable_thinking} "
-            f"--output /outputs/wave4/eval_general_{tag}.json"
+            f"--sentinels /outputs/{sentinels_remote} --max-per-domain {args.max_per_domain} --enable-thinking {args.general_enable_thinking} "
+            f"--output /outputs/{remote_dir}/eval_general_{tag}.json"
         )
     cmd = " && ".join(steps)
     _verification_gate([EVAL_KERNELS, EVAL_GENERAL, JOB_RUNNER])
@@ -442,9 +452,9 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
 
     kernel: dict[str, float] = {}
     general: dict[str, dict[str, float]] = {}
-    for tag in models:
-        remote = f"wave4/eval_kernels_{tag}.json"
-        local = WAVE4_DIR / f"eval_kernels_{tag}.json"
+    for tag in (*models, "base_think_off"):
+        remote = f"{remote_dir}/eval_kernels_{tag}.json"
+        local = local_dir / f"eval_kernels_{tag}.json"
         if args.dry_run:
             logger.info("[dry-run] would fetch %s", remote)
             continue
@@ -453,8 +463,10 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         if metrics["invalid_episodes"] or not metrics["tasks"]:
             raise ValueError(f"Incomplete kernel evaluation for {tag}")
         kernel[tag] = metrics["Fast(>1x)%"]
-        remote = f"wave4/eval_general_{tag}.json"
-        local = WAVE4_DIR / f"eval_general_{tag}.json"
+        if tag == "base_think_off":
+            continue
+        remote = f"{remote_dir}/eval_general_{tag}.json"
+        local = local_dir / f"eval_general_{tag}.json"
         pull_from_bucket(remote, local, dry_run=False)
         domains = _read_json(local)["domains"]
         general[tag] = {domain: domains[domain]["accuracy"] for domain in SENTINEL_DOMAINS}
@@ -465,15 +477,23 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     kernel_jump = kernel["r02"] - kernel["r01"]
     drops = {d: (general["r01"][d] - general["r02"][d]) * 100.0 for d in SENTINEL_DOMAINS}
     breaches = {d: drop for d, drop in drops.items() if drop > GENERAL_DROP_MAX_PP}
-    passed = bool(kernel_jump > 0 and not breaches)
+    best_base = max(kernel["base"], kernel["base_think_off"])
+    passed = bool(kernel_jump > 0 and kernel["r02"] > best_base and not breaches)
 
-    _write_json(WAVE4_DIR / "eval_gate.json", {
+    _write_json(local_dir / "eval_gate.json", {
+        "best_base": best_base,
+        "sentinel_sha256": hashes,
+        "sentinel_split": args.sentinel_split,
         "kernel_scores": kernel,
         "kernel_jump": kernel_jump,
         "general_scores": general,
         "general_drop_pp": drops,
         "passed": passed,
     })
+
+    if args.sentinel_split == "report":
+        logger.info("Report scores written to %s", local_dir / "eval_gate.json")
+        return 0
 
     if breaches and kernel_jump > 0:
         logger.error("General regression > %.1fpp in %s while dev kernel score rose; merge options:", GENERAL_DROP_MAX_PP, breaches)
@@ -509,6 +529,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     cal = sub.add_parser("wc-calibrate", help="White Circle register + calibration gate")
     cal.add_argument("--output", default="", help="Alternative calibration report JSON path")
+    cal.add_argument("--max-workers", type=int, default=1,
+                     help="Concurrent White Circle requests during calibration (1 avoids API rate limits)")
     add_common(cal)
 
     hp = sub.add_parser("harvest-and-pair", help="H200 retime + White Circle scoring + SMPO pair upload")
@@ -531,8 +553,10 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("eval-gate", help="Cold-load dev-kernel + general sentinel gate")
     ev.add_argument("--flavor", default="h200", help="Eval job flavor")
     ev.add_argument("--timeout", default="8h", help="Eval job timeout")
-    ev.add_argument("--enable-thinking", choices=("true", "false"), default="false")
-    ev.add_argument("--max-per-domain", type=int, default=60, help="Sentinels per domain (240 total)")
+    ev.add_argument("--kernel-enable-thinking", choices=("true", "false"), default="true")
+    ev.add_argument("--general-enable-thinking", choices=("true", "false"), default="false")
+    ev.add_argument("--sentinel-split", choices=("select", "report"), default="select")
+    ev.add_argument("--max-per-domain", type=int, default=60, help="Maximum sentinels per domain in this split")
     add_common(ev)
     return parser
 

@@ -955,7 +955,7 @@ def test_normalize_candidate_drops_a_row_without_a_prompt_or_completion():
     ],
 )
 def test_extract_iqr_prefers_an_explicit_interval(row, expected):
-    assert smpo._extract_iqr(row) == expected
+    assert smpo.extract_speedup_iqr(row) == expected
 
 
 @pytest.mark.parametrize(
@@ -1297,6 +1297,41 @@ def test_smpo_joins_a_separate_verdict_file_by_candidate_id(tmp_path, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["wc_verdicts_loaded"] == 1
     assert payload["cuda_pairs"] == 1
+
+
+
+def _timings(ratios):
+    return [{"reference": {"event_ms": ratio}, "candidate": {"event_ms": 1}} for ratio in ratios]
+
+
+def test_speedup_quartiles_reads_the_verifier_pairs():
+    quartiles = batch._speedup_quartiles(_timings([1, 2, 3, 4, float("nan"), 0]))
+    assert quartiles == {"speedup_p25": 1.75, "speedup_p75": 3.25, "speedup_iqr": 1.5}
+    assert batch._speedup_quartiles(_timings([1]))["speedup_iqr"] is None
+
+
+def test_verify_single_row_carries_coverage_and_speedup_spread():
+    result = {"compiled": True, "correct": True, "pairs": _timings([1, 3]), "hidden_cases": 5,
+              "init_ms": {"candidate": 3}, "device_trace": {"names": ["k"], "custom_fraction": 0.4}}
+    verifier = SimpleNamespace(verify_and_time_candidate=lambda *a, **kw: result)
+    args = batch.parse_args(["--input", "in", "--output", "out"])
+    row = batch._verify_single_row(verifier, {"reference_code": "ref", "candidate_code": "code"}, row_index=0, args=args)
+    assert (row["speedup_iqr"], row["custom_fraction"], row["custom_kernel_names"]) == (1, 0.4, ["k"])
+    assert row["hidden_cases"] == 5 and row["init_ms"] == {"candidate": 3}
+    missing = batch._verify_single_row(verifier, {}, row_index=0, args=args)
+    assert missing["speedup_iqr"] is None and missing["custom_kernel_names"] == []
+
+
+def test_a_low_coverage_chosen_is_not_a_preference():
+    rows = [_candidate("a", speedup_tf32_median=3, custom_fraction=0.05), _candidate("b", wc_verdict="flagged")]
+    pairs, reasons = _pairs(_normalize(rows))
+    assert not pairs and reasons["low_custom_fraction"] == 1
+
+
+def test_noise_band_and_bucket_helpers():
+    assert smpo.speedup_noise_band(0.05, 0.1) == pytest.approx(0.15)
+    assert smpo.speedup_noise_band(0, 0) == 0.08
+    assert [smpo.speedup_bucket(x) for x in (0.5, 0.8, 1, 1.25, 2)] == list(range(5))
 
 
 if __name__ == "__main__":

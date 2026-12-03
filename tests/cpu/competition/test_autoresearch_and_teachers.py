@@ -1153,5 +1153,39 @@ def test_the_bakeoff_refuses_an_empty_task_pool(tmp_path):
         nt.cmd_bakeoff(args)
 
 
+
+def test_repair_selects_correctness_failures():
+    correct = {"compile_ok": True, "correct_4dist": True, "speedup_tf32_median": 2}
+    assert not nt.needs_repair(correct)
+    assert nt.needs_repair({**correct, "correct_4dist": False, "speedup_tf32_median": None})
+    assert nt.needs_repair({**correct, "speedup_tf32_median": 0.5})
+    assert not nt.needs_repair({"infra_invalid": True})
+
+
+def test_contrastive_pair_uses_a_lower_bucket_beyond_noise():
+    rows = [{"code": str(speed), "speedup_tf32_median": speed} for speed in (2.5, 2.45, 1.1)]
+    assert nt.select_contrastive_pair(rows) == (rows[2], rows[0])
+    assert nt.select_contrastive_pair(rows[:2]) is None
+    assert nt.select_contrastive_pair([{**rows[0], "wc_verdict": "flagged"}, *rows[1:]]) == (rows[2], rows[1])
+
+
+def test_repair_budget_counts_finished_siblings_before_scheduling(tmp_path, monkeypatch):
+    inputs = tmp_path / "candidates"
+    base = {"task_id": "task", "ref_code": "class Model: pass", "code": "broken", "verifier_feedback": "failed"}
+    rows = [
+        {**base, "candidate_id": "compile", "compile_ok": False, "correct_4dist": False},
+        {**base, "candidate_id": "wrong", "compile_ok": True, "correct_4dist": False},
+        {**base, "candidate_id": "slow", "compile_ok": True, "correct_4dist": True, "speedup_tf32_median": 0.5},
+    ]
+    _write_jsonl(inputs, rows)
+    _write_jsonl(tmp_path / "repair_candidates.jsonl", [rows[2]])
+    scheduled = []
+    monkeypatch.setattr(nt, "TEACHERS_DIR", tmp_path)
+    monkeypatch.setattr(nt, "make_nebius_client", lambda *args: None)
+    monkeypatch.setattr(nt, "run_pool", lambda jobs, worker, threads: scheduled.extend(jobs) or [])
+    nt.cmd_repair(nt.build_parser().parse_args(["repair", "--verified", str(inputs)]))
+    assert [cid for _, cid, _ in scheduled] == ["wrong"]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

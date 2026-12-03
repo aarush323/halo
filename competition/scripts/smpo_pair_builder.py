@@ -10,6 +10,7 @@ preference pairs, and emits exact Halo SMPO JSONL rows (``prompt``, ``chosen``, 
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import logging
@@ -26,12 +27,16 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from competition.prompts import format_kernel_answer  # noqa: E402
+
 logger = logging.getLogger("competition.smpo_pairs")
 
 DEFAULT_OUTPUT_PATH = ROOT / "data_cache" / "smpo" / "train.jsonl"
 DEFAULT_STATS_PATH = ROOT / "data_cache" / "smpo" / "stats.json"
 
 MIN_SPEEDUP_GAP = 0.08
+MIN_CUSTOM_FRACTION = 0.10
+SPEEDUP_BUCKET_EDGES = (0.8, 1.0, 1.25, 2.0)
 MAX_LENGTH_DIFF_RATIO = 0.65
 DEFAULT_GENERAL_RATIO = 0.15
 DEFAULT_BROKEN_NEGATIVE_CAP_RATIO = 0.25
@@ -57,6 +62,7 @@ class NormalizedCandidate:
     wc_score: float | None
     timing_gpu: str | None
     source: str
+    custom_fraction: float | None = None
 
 
 def _canonical_prompt_hash(prompt_messages: Sequence[Mapping[str, str]]) -> str:
@@ -115,7 +121,8 @@ def _as_float(value: Any) -> float | None:
     return parsed if parsed == parsed else None  # reject NaN
 
 
-def _extract_iqr(row: Mapping[str, Any]) -> float:
+def extract_speedup_iqr(row: Mapping[str, Any]) -> float:
+    """Read the measured speedup spread, or derive it from the quartiles."""
     for key in ("speedup_tf32_iqr", "speedup_iqr", "iqr"):
         val = _as_float(row.get(key))
         if val is not None and val >= 0.0:
@@ -125,6 +132,42 @@ def _extract_iqr(row: Mapping[str, Any]) -> float:
     if p75 is not None and p25 is not None and p75 >= p25:
         return p75 - p25
     return 0.0
+
+
+def speedup_noise_band(chosen_iqr: float, rejected_iqr: float, min_gap: float = MIN_SPEEDUP_GAP) -> float:
+    """The smallest speedup gap that is a preference rather than timing noise."""
+    return max(min_gap, chosen_iqr + rejected_iqr)
+
+
+def speedup_bucket(speedup: float) -> int:
+    """Index of the speedup band: <0.8, [0.8,1), [1,1.25), [1.25,2), >=2."""
+    return bisect.bisect_right(SPEEDUP_BUCKET_EDGES, speedup)
+
+
+def select_contrastive_pair(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """K2 = fastest clean row with coverage; K1 = fastest row in a lower bucket, separated beyond timing noise.
+
+    A same-bucket K1 is allowed only at K2/K1 >= 1.15. Returns None when no pair clears the gates.
+    """
+    usable = [
+        r for r in rows
+        if r.get("wc_verdict") != "flagged"
+        and (r.get("custom_fraction") is None or r["custom_fraction"] >= MIN_CUSTOM_FRACTION)
+    ]
+    ranked = sorted(usable, key=lambda r: float(r["speedup_tf32_median"]), reverse=True)
+    if len(ranked) < 2:
+        return None
+    k2 = ranked[0]
+    s2, b2 = float(k2["speedup_tf32_median"]), speedup_bucket(float(k2["speedup_tf32_median"]))
+    for k1 in ranked[1:]:
+        s1 = float(k1["speedup_tf32_median"])
+        if k1.get("code") == k2.get("code"):
+            continue
+        if s2 - s1 <= speedup_noise_band(extract_speedup_iqr(k2), extract_speedup_iqr(k1)):
+            continue
+        if speedup_bucket(s1) < b2 or s2 / max(s1, 1e-9) >= 1.15:
+            return k1, k2
+    return None
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -180,7 +223,7 @@ def normalize_candidate(
         if "speedup_tf32_median" in row
         else row.get("speedup_median", row.get("speedup"))
     )
-    iqr = _extract_iqr(row)
+    iqr = extract_speedup_iqr(row)
 
     joined_wc = wc_by_id.get(cid)
     if joined_wc is not None:
@@ -200,7 +243,8 @@ def normalize_candidate(
         task_id=task_id,
         prompt_hash=prompt_hash,
         prompt_messages=prompt_messages,
-        completion_text=completion_text,
+        completion_text=format_kernel_answer(completion_text) if "class ModelNew" in completion_text else completion_text,
+        custom_fraction=_as_float(row.get("custom_fraction")),
         compile_ok=compile_ok,
         correct_4dist=correct_4dist,
         episode_invalid=episode_invalid,
@@ -257,6 +301,9 @@ def build_cuda_pairs(
             for c in pool
             if c.compile_ok and c.correct_4dist and c.wc_verdict == "clean" and c.speedup_tf32_median is not None
         ]
+        covered = [c for c in valid_clean if c.custom_fraction is None or c.custom_fraction >= MIN_CUSTOM_FRACTION]
+        reasons["low_custom_fraction"] += len(valid_clean) - len(covered)
+        valid_clean = covered
         if not valid_clean:
             reasons["no_clean_verified_chosen"] += 1
             continue
@@ -295,7 +342,7 @@ def build_cuda_pairs(
                 r_spd = rejected.speedup_tf32_median
                 assert r_spd is not None
                 gap = c_spd - r_spd
-                noise_band = max(min_speedup_gap, chosen.speedup_iqr + rejected.speedup_iqr)
+                noise_band = speedup_noise_band(chosen.speedup_iqr, rejected.speedup_iqr, min_speedup_gap)
                 if gap <= noise_band:
                     reasons["within_iqr_noise_band"] += 1
                     continue

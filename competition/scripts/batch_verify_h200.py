@@ -117,6 +117,31 @@ def _extract_memory_metrics(memory: dict[str, Any] | None) -> tuple[int | None, 
     return cand_peak_int, ref_peak_int, mem_ratio
 
 
+def _finite_nonnegative(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def _finite_positive(value: Any) -> bool:
+    return _finite_nonnegative(value) and value > 0
+
+
+def _speedup_quartiles(pairs: Any) -> dict[str, float | None]:
+    """Quartiles of the per-pair reference/candidate time ratios whose median is the verifier's speedup."""
+    ratios = [
+        p["reference"]["event_ms"] / p["candidate"]["event_ms"]
+        for p in pairs or ()
+        if isinstance(p, dict)
+        and isinstance(p.get("reference"), dict)
+        and isinstance(p.get("candidate"), dict)
+        and _finite_positive(p["reference"].get("event_ms"))
+        and _finite_positive(p["candidate"].get("event_ms"))
+    ]
+    if len(ratios) < 2:
+        return {"speedup_p25": None, "speedup_p75": None, "speedup_iqr": None}
+    q1, _, q3 = statistics.quantiles(ratios, method="inclusive")
+    return {"speedup_p25": round(q1, 6), "speedup_p75": round(q3, 6), "speedup_iqr": round(q3 - q1, 6)}
+
+
 def _infer_phase(result: dict[str, Any]) -> str:
     explicit = result.get("phase")
     if isinstance(explicit, str) and explicit:
@@ -280,6 +305,10 @@ def _compute_summary(
         and r["mem_ratio"] > 0
     ]
 
+    medians = {}
+    for field in ("speedup_iqr", "custom_fraction"):
+        values = [r[field] for r in valid_rows if r.get("compiled") and r.get("correct") and _finite_nonnegative(r.get(field))]
+        medians[f"median_{field}"] = statistics.median(values) if values else None
     valid_count = len(valid_rows)
     geomean_speedup = (
         round(math.exp(sum(math.log(s) for s in passed_speedups) / len(passed_speedups)), 6)
@@ -309,6 +338,7 @@ def _compute_summary(
         "fast_1x_rows": sum(1 for s in passed_speedups if s >= 1.0),
         "fast_1_5x_rows": sum(1 for s in passed_speedups if s >= 1.5),
         "fast_2x_rows": sum(1 for s in passed_speedups if s >= 2.0),
+        **medians,
         "median_speedup": median_speedup,
         "geomean_speedup": geomean_speedup,
         "mean_mem_ratio": mean_mem_ratio,
@@ -348,6 +378,11 @@ def _verify_single_row(
             "compiled": False,
             "correct": False,
             "EPISODE_INVALID": False,
+            **_speedup_quartiles(None),
+            "hidden_cases": None,
+            "init_ms": None,
+            "custom_kernel_names": [],
+            "custom_fraction": None,
             "speedup": None,
             "reference_ms": None,
             "reference_iqr_ms": None,
@@ -389,6 +424,8 @@ def _verify_single_row(
         status = "model_failure"
 
     cand_peak_bytes, ref_peak_bytes, mem_ratio = _extract_memory_metrics(result.get("memory"))
+    trace = result.get("device_trace") or {}
+    fraction = trace.get("custom_fraction")
     feedback = build_repair_feedback(result, infra_invalid=infra_invalid)
 
     return {
@@ -403,6 +440,11 @@ def _verify_single_row(
         "compiled": compiled,
         "correct": correct,
         "EPISODE_INVALID": infra_invalid,
+        **_speedup_quartiles(result.get("pairs")),
+        "hidden_cases": result.get("hidden_cases"),
+        "init_ms": result.get("init_ms"),
+        "custom_kernel_names": list(trace.get("names") or []),
+        "custom_fraction": round(fraction, 6) if _finite_nonnegative(fraction) else None,
         "speedup": result.get("speedup"),
         "reference_ms": result.get("reference_ms"),
         "reference_iqr_ms": result.get("reference_iqr_ms"),

@@ -42,37 +42,65 @@ OUTPUT_CONTRACT = """OUTPUT CONTRACT (exact KernelBench interface):
 - Check pointers and launch geometry with `TORCH_CHECK`; keep every kernel launch on the current CUDA stream.
 """
 
-LOAD_INLINE_SKELETON = """load_inline skeleton (adapt names and signature to the reference):
+JUDGE_RULES = """JUDGE RULES (a violation fails the task):
+- `extra_cuda_cflags` may hold only -O0..-O3, -std=c++17, --use_fast_math, -lineinfo, --expt-relaxed-constexpr and
+  --ptxas-options=-v. No extra_ldflags, extra_include_paths or build_directory.
+- CUDA source: no cuBLAS/cuDNN, no `at::`/`torch::` compute call (matmul, sum, max, softmax, conv, norm), no new
+  stream, graph or host sync. Use `fmaxf`/`fminf`. Include <ATen/cuda/CUDAContext.h> for the stream.
+- FP32 task: no half or bfloat16 type, and never name a variable `half` (`half * x` reads as a cast).
+- Python: no try/except, getattr, `.data` or dunder attribute. `__init__` only builds nn modules, parameters and
+  buffers: no `.cuda()`, `.to()`, `math.*`, `torch.linspace`, `.reshape()` or other tensor operations there.
+- `forward` returns a new tensor (never an input or a view of one), never writes an input in place, and launches
+  your kernel on every call.
+"""
+
+LOAD_INLINE_SKELETON = """load_inline skeleton for element-wise and row work (adapt names and signature to the reference):
 ```python
 import torch
 import torch.nn as nn
 from torch.utils.cpp_extension import load_inline
 
 cuda_source = r'''
+#include <ATen/cuda/CUDAContext.h>
+
 template <typename T>
-__global__ void fused_kernel(const T* __restrict__ x, T* __restrict__ y, int n) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) y[i] = x[i];  // replace with the fused computation
+__device__ __forceinline__ T op(T v) { return v; }  // the fused math for one element
+
+template <typename T>
+__global__ void fused_kernel(const T* __restrict__ x, T* __restrict__ y, long n) {
+  for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x)
+    y[i] = op(__ldg(x + i));
 }
 
-torch::Tensor fused_launcher(torch::Tensor x) {
+__global__ void fused_kernel_f4(const float4* __restrict__ x, float4* __restrict__ y, long n4) {
+  for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n4; i += (long)gridDim.x * blockDim.x) {
+    float4 v = __ldg(x + i);
+    v.x = op(v.x); v.y = op(v.y); v.z = op(v.z); v.w = op(v.w);
+    y[i] = v;
+  }
+}
+
+torch::Tensor fused_launcher(torch::Tensor x_in) {
+  auto x = x_in.contiguous();
   auto y = torch::empty_like(x);
-  int n = (int)x.numel();
-  const int threads = 256;
-  const int blocks = (n + threads - 1) / threads;
-  AT_DISPATCH_FLOATING_TYPES(x.scalar_type(), "fused_launcher", [&] {
-    fused_kernel<scalar_t><<<blocks, threads, 0, at::cuda::getCurrentCUDAStream()>>>(
-        x.data_ptr<scalar_t>(), y.data_ptr<scalar_t>(), n);
-  });
+  const long n = x.numel();
+  const int threads = 256, blocks = 4 * at::cuda::getCurrentDeviceProperties()->multiProcessorCount;
+  auto stream = at::cuda::getCurrentCUDAStream();
+  if (x.scalar_type() == at::kFloat && n % 4 == 0 && reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0) {
+    fused_kernel_f4<<<blocks, threads, 0, stream>>>(reinterpret_cast<const float4*>(x.data_ptr<float>()),
+                                                    reinterpret_cast<float4*>(y.data_ptr<float>()), n / 4);
+  } else {
+    AT_DISPATCH_FLOATING_TYPES(x.scalar_type(), "fused_launcher", [&] {
+      fused_kernel<scalar_t><<<blocks, threads, 0, stream>>>(x.data_ptr<scalar_t>(), y.data_ptr<scalar_t>(), n);
+    });
+  }
   return y;
 }
 '''
 
-cpp_source = "torch::Tensor fused_launcher(torch::Tensor x);"
-
 _fused_ext = load_inline(
     name="model_new_fused",
-    cpp_sources=cpp_source,
+    cpp_sources="torch::Tensor fused_launcher(torch::Tensor x_in);",
     cuda_sources=cuda_source,
     functions=["fused_launcher"],
     extra_cuda_cflags=["-O3", "--ptxas-options=-v"],
@@ -90,44 +118,100 @@ class ModelNew(nn.Module):
 ```
 """
 
+TILED_GEMM_SKELETON = """load_inline skeleton for matmul/linear/conv work (TF32 wmma tile + fused epilogue; a conv becomes an implicit GEMM
+with K = C_in * kh * kw and the A tile gathered from the input):
+```python
+cuda_source = r'''
+#include <ATen/cuda/CUDAContext.h>
+#include <mma.h>
+using namespace nvcuda;
+constexpr int BM = 64, BN = 64, BK = 16, LDS = BK + 4, LDC = BN + 4;
+
+__global__ void __launch_bounds__(128) gemm_epilogue_kernel(const float* __restrict__ x, const float* __restrict__ w,
+    const float* __restrict__ b, float* __restrict__ y, int M, int N, int K) {
+  __shared__ __align__(32) float As[BM][LDS];
+  __shared__ __align__(32) float Bs[BN][LDS];
+  __shared__ __align__(32) float Cs[BM][LDC];
+  const int row0 = blockIdx.y * BM, col0 = blockIdx.x * BN, warp = threadIdx.x / 32;
+  const int wm = (warp / 2) * 32, wn = (warp % 2) * 32;
+  wmma::fragment<wmma::accumulator, 16, 16, 8, float> acc[2][2];
+  for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j) wmma::fill_fragment(acc[i][j], 0.0f);
+  for (int k0 = 0; k0 < K; k0 += BK) {
+    for (int t = threadIdx.x; t < BM * BK; t += blockDim.x) {  // zero-fill the edges
+      int r = t / BK, c = t % BK, k = k0 + c;
+      As[r][c] = (row0 + r < M && k < K) ? __ldg(x + (size_t)(row0 + r) * K + k) : 0.0f;
+      Bs[r][c] = (col0 + r < N && k < K) ? __ldg(w + (size_t)(col0 + r) * K + k) : 0.0f;
+    }
+    __syncthreads();
+    for (int kk = 0; kk < BK; kk += 8) {
+      wmma::fragment<wmma::matrix_a, 16, 16, 8, wmma::precision::tf32, wmma::row_major> fa[2];
+      wmma::fragment<wmma::matrix_b, 16, 16, 8, wmma::precision::tf32, wmma::col_major> fb[2];
+      for (int i = 0; i < 2; ++i) {
+        wmma::load_matrix_sync(fa[i], &As[wm + 16 * i][kk], LDS);
+        wmma::load_matrix_sync(fb[i], &Bs[wn + 16 * i][kk], LDS);
+        for (int e = 0; e < fa[i].num_elements; ++e) fa[i].x[e] = wmma::__float_to_tf32(fa[i].x[e]);
+        for (int e = 0; e < fb[i].num_elements; ++e) fb[i].x[e] = wmma::__float_to_tf32(fb[i].x[e]);
+      }
+      for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j) wmma::mma_sync(acc[i][j], fa[i], fb[j], acc[i][j]);
+    }
+    __syncthreads();
+  }
+  for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j)
+    wmma::store_matrix_sync(&Cs[wm + 16 * i][wn + 16 * j], acc[i][j], LDC, wmma::mem_row_major);
+  __syncthreads();
+  for (int t = threadIdx.x; t < BM * BN; t += blockDim.x) {  // fused epilogue: one HBM write
+    int r = t / BN, c = t % BN, gr = row0 + r, gc = col0 + c;
+    if (gr < M && gc < N) y[(size_t)gr * N + gc] = fmaxf(Cs[r][c] + b[gc], 0.0f);
+  }
+}
+
+torch::Tensor gemm_epilogue(torch::Tensor x, torch::Tensor w, torch::Tensor b) {
+  TORCH_CHECK(x.is_cuda() && x.scalar_type() == at::kFloat, "float32 CUDA input");
+  auto xc = x.contiguous(), wc = w.contiguous(), bc = b.contiguous();
+  const int M = xc.size(0), K = xc.size(1), N = wc.size(0);
+  auto y = torch::empty({M, N}, xc.options());
+  dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
+  gemm_epilogue_kernel<<<grid, 128, 0, at::cuda::getCurrentCUDAStream()>>>(
+      xc.data_ptr<float>(), wc.data_ptr<float>(), bc.data_ptr<float>(), y.data_ptr<float>(), M, N, K);
+  return y;
+}
+'''
+```
+Build it with the same load_inline call (functions=["gemm_epilogue"], extra_cuda_cflags=["-O3", "--ptxas-options=-v"])
+and call it from ModelNew.forward with the registered weight and bias.
+"""
+
 HOPPER_PLAYBOOK = """HOPPER SM90 / H200 PLAYBOOK (apply what fits; keep the math unchanged):
-1. Fuse first. Collapse `Conv/Linear + Bias + Norm + Activation + Residual` into one launch where the data is
-   local. Each intermediate written to HBM costs a round trip at about 4.8 TB/s peak on H200. Keep a tile in
-   registers or shared memory, apply bias, mean/variance, activation, and residual, then store once. A single
-   launch also removes per-op launch overhead. Split only when a global barrier is genuinely required.
-2. Move 128 bits per thread. Use `float4` / `int4` loads and stores plus `__ldg()` for read-only inputs so the
-   compiler emits `ld.global.nc.v4`. Guard the vector path: require 16-byte alignment
-   (`reinterpret_cast<uintptr_t>(p) % 16 == 0`) and `i + 3 < n`, then handle the remaining elements with a scalar
-   loop. Never assume power-of-two or divisible-by-four shapes. Consecutive lanes must touch consecutive 16-byte
-   chunks; a strided loop destroys coalescing.
-3. Reduce in registers. Use `__shfl_down_sync(0xffffffff, v, offset)` or `__shfl_xor_sync(0xffffffff, v, offset)`
-   for intra-warp sums and max/min. Compute the membership mask with `__ballot_sync` before divergent branches;
-   do not use `__activemask()` as a collective mask. Write one partial per warp, then a second warp reduction.
-4. One-pass statistics. For LayerNorm/BatchNorm use Welford online mean and M2: `delta = x - mean; mean += delta/k;
-   M2 += delta * (x - mean)`. Finish with `rsqrtf(M2 / k + eps)`. For softmax keep `m` and `l`: on each new tile
-   `m_new = fmaxf(m, tile_max)`, `l = l * expf(m - m_new) + sum`, then normalize `expf(x - m_new) / l`. Subtract
-   the max before `expf` so D2 (x3) cannot overflow and D4 (x-1) underflows to zero cleanly.
-5. Pad shared memory. Declare `__shared__ float tile[TILE][TILE + 1]`. The extra column breaks the 32-way bank
-   conflict on column reads. Keep 4x4 or 8x8 register tiles per thread for GEMM/convolution inner loops; unroll
-   only fixed-trip loops with `#pragma unroll`.
-6. Control resources. Annotate hot kernels with `__launch_bounds__(256, 2)` (or the measured occupancy target) and
-   keep `#pragma unroll` on compile-time loops. Read `nvcc --ptxas-options=-v`: require `0 bytes spill stores,
-   0 bytes spill loads` and `lmem == 0`. If registers exceed the occupancy target, shrink the tile, split phases
-   into separate `__device__` functions, or shorten live ranges before changing the algorithm. Shared memory must
-   fit the per-block budget; padding costs a few bytes per row and is worth it.
-7. Size the grid to the GPU. For memory-bound element-wise and row ops, launch about
-   `4 * at::cuda::getCurrentDeviceProperties()->multiProcessorCount` blocks and loop grid-stride:
-   `for (i = blockIdx.x * blockDim.x + threadIdx.x; i < n4; i += gridDim.x * blockDim.x)` over `float4` chunks,
-   then one scalar tail loop. Adjacent lanes still read adjacent 16-byte chunks, so the loads stay coalesced.
-8. Tile GEMM and convolution in registers. Each block stages `As[BK][BM + 1]` and `Bs[BK][BN + 1]` in shared memory
-   (double-buffer them with `cp.async` / `__pipeline_memcpy_async` so the next tile loads during the math), and each
-   thread keeps a `TM x TN` (for example 8x8) FP32 accumulator in registers, with `#pragma unroll` on the BK loop.
-   The reference matmul and conv already run TF32, so `nvcuda::wmma` with `wmma::precision::tf32` (m16n16k8) and
-   FP32 accumulators is a fair match; never drop to FP16/BF16 for an FP32 task.
-9. Fuse the epilogue on the accumulators. Apply bias, scale, activation, residual add, clamp, and a row or channel
-   reduction to the registers that hold the GEMM/conv result, then store once. For a following norm or softmax,
-   keep the row in registers or shared memory and run the Welford or online-softmax pass (item 4) in the same
-   kernel. Never write an intermediate to HBM and read it back in a second launch when one block owns the data.
+1. Pick what to replace. Memory-bound chains (element-wise, norm, softmax, reduction, pooling) are where a custom
+   kernel wins: fuse the whole chain into one launch. A large FP32 matmul or conv in the reference already runs on
+   TF32 tensor cores, and a scalar FP32 loop cannot match it. Beat it only with `nvcuda::wmma` TF32 tiles and a fused
+   epilogue, never by dropping to FP16/BF16.
+2. Fuse first. Each intermediate written to HBM costs a full write and read at about 4.8 TB/s. Keep the tile in
+   registers or shared memory through bias, scale, activation, norm, residual, clamp and pooling, then store once.
+   Both models run in eval(): BatchNorm uses running_mean/running_var (fold it into a per-channel scale and shift
+   inside the kernel) and Dropout is the identity.
+3. Move 128 bits per thread. Use `float4` loads and stores plus `__ldg()` on read-only inputs. Guard the vector path
+   with 16-byte pointer alignment and `i + 3 < n`, then run a scalar tail. Never assume divisible or power-of-two
+   shapes. Consecutive lanes touch consecutive 16-byte chunks. For a reduction over a strided dim, map lanes to the
+   contiguous dim and loop over the reduced dim.
+4. Size the grid to the GPU. Element-wise: about `4 * multiProcessorCount` blocks with a grid-stride loop. Rows: one
+   warp per row up to 1024 floats, one block per row above that. Broadcast a per-channel bias with a 2D grid
+   (`blockIdx.y = n * C + c`) so the channel index costs no division per element.
+5. Reduce in registers. `__shfl_xor_sync(0xffffffff, v, o)` inside a warp, one partial per warp in shared memory,
+   then one more warp pass. Welford: `d = x - mean; mean += d / k; m2 += d * (x - mean)`. Online softmax:
+   `m_new = fmaxf(m, x); l = l * expf(m - m_new) + expf(x - m_new)`. Subtract the row max before every `expf`.
+6. Pipeline tile loads. In a K loop, copy tile k+1 into a second shared buffer with `__pipeline_memcpy_async`
+   (`#include <cuda_pipeline.h>`, 16-byte aligned chunks, plain loads for edges), `__pipeline_commit()`, then
+   `__pipeline_wait_prior(1)` and `__syncthreads()` before the math on tile k. Two buffers are enough.
+7. Tile at three levels: a block tile (BM x BN x BK) in shared memory, a 32 x 32 warp tile, and a 2x2 to 8x8 FP32
+   accumulator per thread or wmma fragment. Pad shared rows by 4 floats or XOR-swizzle the column
+   (`col ^ (row & 7)`) to remove bank conflicts. Read every dim at runtime; template only the tile sizes.
+8. Control registers with `__launch_bounds__(threads, minBlocks)`, never with a flag: the judge
+   rejects `--maxrregcount`, `-Xptxas` and `-G`. Require `0 bytes spill stores`; shrink the tile or split phases into
+   `__device__` functions before you change the algorithm.
+9. Skinny GEMM (fewer than 132 output tiles, long K): split K across blocks, write FP32 partials to a `torch::empty`
+   scratch tensor and reduce them in a second kernel on the same stream. Group tiles along M (GROUP_M = 8) so a
+   strip of A stays in the 50 MB L2.
 """
 
 NUMERICAL_CONTRACT = """NUMERICAL CONTRACT (hidden correctness uses four input distributions):
@@ -181,6 +265,7 @@ _PRIVILEGED_MARKERS = (
 )
 
 _STAT_FIELDS = (
+    ("coverage", ("custom_fraction",)),
     ("compiled", ("compiled", "compiles", "build_ok")),
     ("correct", ("correct", "correctness", "passed", "all_correct")),
     ("speedup", ("speedup", "speedup_vs_tf32", "speedup_vs_torch", "geomean_speedup")),
@@ -190,6 +275,16 @@ _STAT_FIELDS = (
     ("smem", ("smem", "shared_mem", "shared_memory")),
     ("hidden", ("hidden", "configs_passed", "correct_configs")),
 )
+
+
+_TENSOR_CORE_REF_RE = re.compile(
+    r"nn\.(?:Linear|Bilinear|Conv\w*)\b|torch\.(?:matmul|mm|bmm|addmm|baddbmm|einsum)\b|F\.(?:linear|conv\w*)\b|\s@\s"
+)
+
+
+def uses_tensor_core_tiles(ref_code: str) -> bool:
+    """Whether the reference holds a matmul, linear or conv that the TF32 wmma skeleton serves."""
+    return bool(_TENSOR_CORE_REF_RE.search(ref_code))
 
 
 def _clip(text: str, limit: int) -> str:
@@ -265,7 +360,8 @@ def build_direct_cuda_prompt(ref_code: str, include_hopper_playbook: bool = True
     parts.append("REFERENCE ARCHITECTURE (model.py):\n```python\n" + ref_code.strip() + "\n```\n\n")
     parts.append(OUTPUT_CONTRACT)
     parts.append("\n")
-    parts.append(LOAD_INLINE_SKELETON)
+    parts.extend([JUDGE_RULES, "\n"])
+    parts.append(TILED_GEMM_SKELETON if uses_tensor_core_tiles(ref_code) else LOAD_INLINE_SKELETON)
     parts.append("\n")
     parts.append(NUMERICAL_CONTRACT)
     parts.append("\n")
@@ -336,6 +432,8 @@ def build_contrastive_l1_prompt(
         + "\n"
         + OUTPUT_CONTRACT
         + "\n"
+        + JUDGE_RULES
+        + "\n"
         + NUMERICAL_CONTRACT
         + "\n"
         + PRIVACY_CONTRACT
@@ -344,10 +442,16 @@ def build_contrastive_l1_prompt(
     )
 
 
+_PREPROCESSOR_RE = re.compile(r"^\s*#(?:include|define|undef|pragma|if|ifdef|ifndef|elif|else|endif)\b")
+
+
 def sanitize_sft_answer(code: str) -> str:
     """Remove privileged context left in comments of an extracted answer."""
     kept: list[str] = []
     for line in code.splitlines():
+        if _PREPROCESSOR_RE.match(line):
+            kept.append(line)
+            continue
         head, sep, comment = line.partition("#")
         if sep and any(marker in comment.lower() for marker in _PRIVILEGED_MARKERS):
             if head.strip():
@@ -381,3 +485,11 @@ def extract_python_code_block(text: str) -> str:
         if "load_inline" in block or "class Model" in block:
             return block.strip() + "\n"
     return blocks[-1].strip() + "\n"
+
+
+def format_kernel_answer(code: str) -> str:
+    """Wrap one ModelNew module in the single ```python fence that the eval extractor takes."""
+    body = code.strip()
+    if body.startswith("```"):
+        body = extract_python_code_block(body).strip()
+    return f"```python\n{body}\n```"

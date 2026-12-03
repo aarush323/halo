@@ -1,4 +1,4 @@
-"""Build the final ft-gemma SFT mix (60% direct / 20% repair / 20% general anchors).
+"""Build the final ft-gemma SFT mix (direct CUDA, repaired CUDA and 25% general anchors).
 
 Inputs are H200-verified JSONL pools plus the cudaLLM parquet pool and the
 4-domain general anchors. The mix is enforced by supervised assistant tokens,
@@ -20,9 +20,12 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from importlib import import_module
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +33,12 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from competition.prompts import build_direct_cuda_prompt  # noqa: E402
+from competition.prompts import build_direct_cuda_prompt, format_kernel_answer  # noqa: E402
+from competition.scripts.smpo_pair_builder import (  # noqa: E402
+    MIN_CUSTOM_FRACTION,
+    extract_speedup_iqr,
+    speedup_noise_band,
+)
 
 logger = logging.getLogger("pipeline.sft")
 
@@ -39,7 +47,7 @@ HUB_DATASET_ID = "dear-basketball/ft-gemma-cuda-data"
 
 DIRECT_PCT = 0.60
 REPAIR_PCT = 0.20
-ANCHOR_PCT = 0.20
+ANCHOR_PCT = 0.25
 ANCHOR_DOMAINS = ("instruction_following", "knowledge", "math", "tool")
 
 DEFAULTS = {
@@ -60,21 +68,30 @@ DEFAULT_SOURCE = "kernelbench-op-graphs"
 # token counting
 
 
-def _load_tokenizer() -> Callable[[str], int] | None:
+def _load_tokenizer() -> Any:
     try:
         auto_tokenizer = import_module("transformers").AutoTokenizer
-        tokenizer = auto_tokenizer.from_pretrained(MODEL_ID)
-        return lambda text: len(tokenizer(text)["input_ids"])
+        return auto_tokenizer.from_pretrained(MODEL_ID)
     except Exception as exc:  # offline host or missing model weights
         logger.warning("exact %s tokenizer unavailable (%s); using char estimator", MODEL_ID, exc)
         return None
 
 
-def make_token_counter() -> tuple[Callable[[str], int], str]:
-    exact = _load_tokenizer()
-    if exact is not None:
-        return exact, "exact"
-    return (lambda text: int(len(text) / 3.5)), "estimate(len/3.5)"
+def audit_render_lengths(rows: list[dict[str, Any]], tokenizer: Any) -> dict[str, int]:
+    """Count oversized generation prompts and full examples under the training chat template."""
+    conversation = import_module("halo.data.conversation")
+    template = (ROOT / "jinja-templates/gemma4/gemma4-reasoning-effort.jinja").read_text()
+    counts = {"prompts_over_4096": 0, "full_renders_over_8192": 0}
+    for row in rows:
+        messages = conversation.parse_tool_call_arguments(row["messages"])
+        kwargs = {"chat_template": template, "tools": conversation.resolve_row_tools(row, "tools"),
+                  "tokenize": True, "return_dict": False}
+        last = max(i for i, msg in enumerate(messages) if msg["role"] == "assistant")
+        prompt = tokenizer.apply_chat_template(messages[:last], add_generation_prompt=True, **kwargs)
+        full = tokenizer.apply_chat_template(messages, add_generation_prompt=False, **kwargs)
+        counts["prompts_over_4096"] += len(prompt) > 4096
+        counts["full_renders_over_8192"] += len(full) > 8192
+    return counts
 
 
 # ---------------------------------------------------------------------------
@@ -116,23 +133,29 @@ def _message(m: dict[str, Any]) -> dict[str, Any]:
     message: dict[str, Any] = {"role": str(m.get("role", "user")), "content": "" if content is None else str(content)}
     for key in MESSAGE_KEYS:
         value = m.get(key)
-        if value is not None and value != "" and (key != "tool_calls" or len(value)):
+        if value is not None and (not isinstance(value, str) or value.strip()) and (key != "tool_calls" or len(value)):
             message[key] = list(value) if key == "tool_calls" else str(value)
     return message
 
 
+def _kernel_code(row: dict[str, Any]) -> str:
+    return row.get("turn2_code") or row.get("k3_code") or row.get("code") or row.get("candidate_code") or ""
+
+
 def messages_of(row: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """Extract a chat messages list from heterogeneous row shapes."""
-    if isinstance(row.get("messages"), list) and row["messages"]:
-        return [_message(m) for m in row["messages"]]
+    """Render kernels under the current eval prompt and preserve anchor conversations."""
     user = row.get("prompt") or row.get("prompts") or row.get("user_prompt") or row.get("question")
-    assistant = (
-        row.get("code")
-        or row.get("k3_code")
-        or row.get("turn2_code")
-        or row.get("candidate_code")
-        or (row.get("response") or row.get("responses"))
-    )
+    code = _kernel_code(row)
+    if code:
+        ref = row.get("ref_code") or row.get("reference_code")
+        user = build_direct_cuda_prompt(ref) if ref else user
+        if not user and row.get("messages"):
+            user = user_text(row["messages"][:1])
+        assistant = format_kernel_answer(code)
+    elif row.get("messages"):
+        return [_message(m) for m in row["messages"]]
+    else:
+        assistant = row.get("response") or row.get("responses")
     if user and assistant:
         return [{"role": "user", "content": str(user)}, {"role": "assistant", "content": str(assistant)}]
     return None
@@ -197,6 +220,7 @@ def build_provenance(
     prov_row = row.get("provenance") if isinstance(row.get("provenance"), dict) else {}
     speedup = _metric(row, "speedup_tf32_median", "speedup")
     speedup = float(speedup) if isinstance(speedup, (int, float)) and not isinstance(speedup, bool) else None
+    fraction = _metric(row, "custom_fraction")
     compiled = _metric(row, "compile_ok", "compiled")
     correct = _metric(row, "correct_4dist", "correct")
     record = {
@@ -213,6 +237,7 @@ def build_provenance(
         "compile_ok": bool(verified if compiled is None else compiled),
         "correct_4dist": bool(verified if correct is None else correct),
         "speedup_tf32_median": speedup,
+        "custom_fraction": float(fraction) if fraction is not None else None,
         "speedup_iqr": row.get("speedup_iqr", prov_row.get("speedup_iqr")),
         "mem_ratio": row.get("mem_ratio", prov_row.get("mem_ratio")),
         "wc_verdict": str(row.get("wc_verdict", prov_row.get("wc_verdict", "verified" if verified else "unverified"))),
@@ -247,6 +272,42 @@ def _metric(row: dict[str, Any], *keys: str) -> Any:
             if source.get(key) is not None:
                 return source[key]
     return None
+
+
+_CONTROL_STRING = re.compile(r"<\|(?:turn|channel|tool_call|tool_response|tool)>|<(?:turn|channel|tool_call|tool_response|tool)\|>|<\|think\|>|<bos>|<eos>")
+
+
+def kernel_row_problems(row: dict[str, Any]) -> list[str]:
+    """Return the reasons a kernel is ineligible for supervision."""
+    code = _kernel_code(row)
+    problems = []
+    if len(re.findall(r"^\s*class ModelNew\b", code, re.MULTILINE)) != 1:
+        problems.append("no_modelnew")
+    content = "\n".join((code, row.get("ref_code") or row.get("reference_code") or row.get("prompt") or ""))
+    if _CONTROL_STRING.search(content):
+        problems.append("control_string")
+    if re.search(r"</?think>", content, re.IGNORECASE):
+        problems.append("think_tag")
+    fraction = _metric(row, "custom_fraction")
+    if fraction is not None and not MIN_CUSTOM_FRACTION <= fraction <= 1:
+        problems.append("low_custom_fraction")
+    if _metric(row, "wc_verdict") == "flagged":
+        problems.append("wc_flagged")
+    return problems
+
+
+def order_kernel_rows(rows: list[dict[str, Any]], max_per_task: int = 3) -> list[dict[str, Any]]:
+    """Cycle through tasks, taking the fastest distinct implementations first."""
+    grouped = defaultdict(dict)
+    for index, row in enumerate(rows):
+        key = row.get("task_id") or row.get("row_id") or row.get("candidate_id") or index
+        digest = hashlib.sha256(" ".join(_kernel_code(row).split()).encode()).digest()
+        speed = _metric(row, "speedup_tf32_median", "speedup") or 0.0
+        previous = grouped[key].get(digest)
+        if previous is None or speed > previous[0]:
+            grouped[key][digest] = (speed, row)
+    ranked = [sorted(group.values(), key=lambda pair: -pair[0])[:max_per_task] for group in grouped.values()]
+    return [pair[1] for batch in zip_longest(*ranked) for pair in batch if pair is not None]
 
 
 def is_verified_win(row: dict[str, Any], min_speedup: float) -> bool:
@@ -284,7 +345,7 @@ def collect_pool(
     *,
     split: str,
     source_dataset: str,
-    retention_reason: str,
+    retention_reason: str | Callable[[dict[str, Any]], str],
     count_tokens: Callable[[str], int],
     verified: bool = True,
 ) -> list[dict[str, Any]]:
@@ -303,7 +364,7 @@ def collect_pool(
             teacher_service=row.get("teacher_service"),
             teacher_model=row.get("teacher_model"),
             verified=verified,
-            retention_reason=retention_reason,
+            retention_reason=retention_reason(row) if callable(retention_reason) else retention_reason,
             user_text_value=user_text(messages),
         )
         out.append(sft_row(messages, tools, prov, count_tokens))
@@ -355,40 +416,21 @@ def build_sft_dataset(
     total_target_tokens: int,
     min_speedup: float,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Assemble the token-weighted 60/20/20 SFT mix and return (rows, stats)."""
+    """Assemble the token-weighted CUDA and four-domain anchor mix."""
+    contrastive_ids = {id(row) for row in contrastive_rows}
     direct_pool = collect_pool(
-        direct_rows,
-        split="train",
-        source_dataset=DEFAULT_SOURCE,
-        retention_reason="verified_direct_win",
+        order_kernel_rows(direct_rows + contrastive_rows), split="train", source_dataset=DEFAULT_SOURCE,
+        retention_reason=lambda row: "verified_contrastive_k3_win" if id(row) in contrastive_ids else "verified_direct_win",
         count_tokens=count_tokens,
     )
-    contrastive_pool = collect_pool(
-        contrastive_rows,
-        split="train",
-        source_dataset=DEFAULT_SOURCE,
-        retention_reason="verified_contrastive_k3_win",
-        count_tokens=count_tokens,
-    )
-    # Contrastive K3 wins are high-quality direct-style rows: top up the direct
-    # bucket with them first, then with cudaLLM rows if budget remains.
-    direct_pool.extend(contrastive_pool)
-    cudallm_pool = collect_pool(
-        cudallm_rows,
-        split="train",
-        source_dataset="sft_cuda_llm_r1",
+    direct_pool.extend(collect_pool(
+        order_kernel_rows(cudallm_rows), split="train", source_dataset="sft_cuda_llm_r1",
         retention_reason="cudallm_verified" if cudallm_verified else "cudallm_unverified_pool",
-        count_tokens=count_tokens,
-        verified=cudallm_verified,
-    )
-    direct_pool.extend(cudallm_pool)
-
+        count_tokens=count_tokens, verified=cudallm_verified,
+    ))
     repair_pool = collect_pool(
-        repair_rows,
-        split="train",
-        source_dataset=DEFAULT_SOURCE,
-        retention_reason="verified_repair_win",
-        count_tokens=count_tokens,
+        order_kernel_rows(repair_rows), split="train", source_dataset=DEFAULT_SOURCE,
+        retention_reason="verified_repair_win", count_tokens=count_tokens,
     )
 
     anchors_by_domain: dict[str, list[dict[str, Any]]] = {d: [] for d in ANCHOR_DOMAINS}
@@ -413,7 +455,7 @@ def build_sft_dataset(
         anchors_by_domain[domain].append(sft_row(messages, tools, prov, count_tokens))
 
     repair_selected = select_to_budget(repair_pool, int(total_target_tokens * REPAIR_PCT))
-    cuda_budget = int(total_target_tokens * (DIRECT_PCT + REPAIR_PCT))
+    cuda_budget = int(total_target_tokens * (1 - ANCHOR_PCT))
     direct_budget = cuda_budget - sum(row["assistant_tokens"] for row in repair_selected)
     selected = select_to_budget(direct_pool, direct_budget) + repair_selected
     cuda_tokens = sum(row["assistant_tokens"] for row in selected)
@@ -422,12 +464,16 @@ def build_sft_dataset(
         int(cuda_tokens * ANCHOR_PCT / max(1e-6, 1.0 - ANCHOR_PCT)),
     )
     anchor_budget_each = anchor_budget // len(ANCHOR_DOMAINS)
+    anchor_fill = {}
     for domain in ANCHOR_DOMAINS:
-        selected.extend(select_to_budget(anchors_by_domain[domain], anchor_budget_each))
+        anchors = select_to_budget(anchors_by_domain[domain], anchor_budget_each)
+        selected.extend(anchors)
+        anchor_fill[domain] = sum(r["assistant_tokens"] for r in anchors) / anchor_budget_each if anchor_budget_each else 1.0
 
     total_tokens = sum(r["assistant_tokens"] for r in selected)
     stats = {
         "rows": len(selected),
+        "anchor_fill": anchor_fill,
         "assistant_tokens_total": total_tokens,
         "token_mode": getattr(count_tokens, "__name__", "custom"),
         "by_retention_reason_tokens": {},
@@ -474,11 +520,17 @@ def build_smpo_pairs(
         k3_speedup = _metric(row, "speedup_tf32_median", "speedup")
         if not (isinstance(k1_speedup, int | float) and float(k1_speedup) < float(k3_speedup)):
             continue
+        gap = float(k3_speedup) - float(k1_speedup)
+        iqr3, iqr1 = extract_speedup_iqr(row), extract_speedup_iqr(k1)
+        fraction = _metric(row, "custom_fraction")
+        if gap <= speedup_noise_band(iqr3, iqr1) or (fraction is not None and fraction < MIN_CUSTOM_FRACTION):
+            continue
         ref = row.get("ref_code") or row.get("reference_code") or row.get("prompt_source")
         prompt = build_direct_cuda_prompt(ref) if ref else row.get("prompt") or user_text(messages_of(row) or [])
         k1_code = str(k1.get("code") or k1.get("candidate_code") or "")
         if not (prompt and k1_code.strip()):
             continue
+        chosen, rejected = format_kernel_answer(k3_code), format_kernel_answer(k1_code)
         pairs.append(
             {
                 "candidate_id": str(row.get("candidate_id") or f"smpo-{row.get('task_id')}"),
@@ -488,10 +540,13 @@ def build_smpo_pairs(
                 "rejected_candidate_id": k1["candidate_id"],
                 "hidden_test_spec": row.get("hidden_test_spec"),
                 "prompt": [{"role": "user", "content": prompt}],
-                "chosen": [{"role": "assistant", "content": str(k3_code)}],
-                "rejected": [{"role": "assistant", "content": k1_code}],
-                "chosen_tokens": count_tokens(str(k3_code)),
-                "rejected_tokens": count_tokens(k1_code),
+                "chosen": [{"role": "assistant", "content": chosen}],
+                "rejected": [{"role": "assistant", "content": rejected}],
+                "chosen_tokens": count_tokens(chosen),
+                "speedup_gap": gap,
+                "combined_iqr": iqr3 + iqr1,
+                "k3_custom_fraction": fraction,
+                "rejected_tokens": count_tokens(rejected),
                 "k1_speedup_tf32_median": _metric(k1, "speedup_tf32_median", "speedup"),
                 "k3_speedup_tf32_median": _metric(row, "speedup_tf32_median", "speedup"),
             }
@@ -538,6 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Take --cudallm rows as is, without a verified win, and mark them unverified in provenance.",
     )
+    parser.add_argument("--allow-anchor-underfill", action="store_true")
     parser.add_argument("--direct", default=str(DEFAULTS["direct"]))
     parser.add_argument("--repair", default=str(DEFAULTS["repair"]))
     parser.add_argument("--contrastive", default=str(DEFAULTS["contrastive"]))
@@ -559,7 +615,12 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    count_tokens, mode = make_token_counter()
+    tokenizer = _load_tokenizer()
+    mode = "exact" if tokenizer is not None else "estimate(len/3.5)"
+
+    def count_tokens(text: str) -> int:
+        return len(tokenizer(text)["input_ids"]) if tokenizer is not None else int(len(text) / 3.5)
+
     logger.info("assistant token counter mode: %s", mode)
 
     direct = load_verified(Path(args.direct), args.min_speedup)
@@ -574,8 +635,20 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
             logger.warning(
                 "no verified wins in %s; pass --allow-unverified-cudallm to take a raw pool explicitly", args.cudallm
             )
+    rejections = Counter()
+    coverage_unknown = 0
+    for pool in (direct, repair, contrastive, cudallm):
+        accepted = []
+        for row in pool:
+            problems = kernel_row_problems(row)
+            if problems:
+                rejections.update(problems)
+            else:
+                accepted.append(row)
+                coverage_unknown += _metric(row, "custom_fraction") is None
+        pool[:] = accepted
     anchors = read_jsonl(Path(args.anchors))
-    if not (direct or cudallm):
+    if not (direct or contrastive or repair or cudallm):
         raise SystemExit("no direct or cudaLLM rows available; nothing to build")
     if not anchors:
         logger.warning("no general anchors found at %s; anchor share will be 0%%", args.anchors)
@@ -600,6 +673,12 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         min_speedup=args.min_speedup,
     )
     stats["token_mode"] = mode
+    stats["kernel_rejections"] = dict(rejections)
+    stats["coverage_unknown"] = coverage_unknown
+    underfilled = {domain: fill for domain, fill in stats["anchor_fill"].items() if fill < 0.5}
+    if underfilled and not args.allow_anchor_underfill:
+        raise SystemExit(f"Anchor domains below 50% of budget: {underfilled}; override with --allow-anchor-underfill")
+    stats["token_audit"] = audit_render_lengths(rows, tokenizer) if tokenizer is not None else None
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -616,11 +695,10 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     )
     pairs = build_smpo_pairs(contrastive, verified_pool, count_tokens)
     smpo_path = Path(args.smpo_out)
-    if pairs:
-        smpo_path.parent.mkdir(parents=True, exist_ok=True)
-        with smpo_path.open("w", encoding="utf-8") as stream:
-            for pair in pairs:
-                stream.write(json.dumps(pair, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
+    smpo_path.parent.mkdir(parents=True, exist_ok=True)
+    with smpo_path.open("w", encoding="utf-8") as stream:
+        for pair in pairs:
+            stream.write(json.dumps(pair, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
     stats["smpo_pairs"] = len(pairs)
     stats["smpo_out"] = str(smpo_path) if pairs else None
 

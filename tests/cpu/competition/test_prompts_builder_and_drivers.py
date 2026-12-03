@@ -16,6 +16,7 @@ from competition.pipeline import run_wave3a as wave3a
 from competition.pipeline import run_wave3b as wave3b
 from competition.pipeline import run_wave4 as wave4
 from competition.prompts import build_direct_cuda_prompt, build_repair_feedback_prompt, hopper_cuda_prompts
+from competition.verifier import static_antihack_check
 
 # ``competition.pipeline`` re-exports the ``build_sft_dataset`` *function*, so the module needs
 # import_module to be reachable as a module.
@@ -344,6 +345,164 @@ def test_wave3a_budget_cap_warns_only_in_dry_run(monkeypatch):
     with pytest.raises(RuntimeError, match="cap exceeded"):
         wave3a._check_hf_budget("h200", "2h", dry_run=False)
     assert wave3a._check_hf_budget("h200", "2h", dry_run=True) == 10.0
+
+
+
+ELEMENTWISE_REF = "import torch\nimport torch.nn as nn\nclass Model(nn.Module):\n    def forward(self, x):\n        return torch.relu(x)\n"
+LINEAR_REF = (
+    "import torch\nimport torch.nn as nn\nclass Model(nn.Module):\n"
+    "    def __init__(self, i, o):\n        super().__init__()\n        self.linear = nn.Linear(i, o)\n"
+    "    def forward(self, x):\n        return torch.relu(self.linear(x))\n"
+)
+
+
+def _skeleton_body(skeleton):
+    return skeleton.split("```python\n", 1)[1].rsplit("```", 1)[0]
+
+
+def test_elementwise_skeleton_passes_the_judge_static_gate():
+    body = (
+        _skeleton_body(hopper_cuda_prompts.LOAD_INLINE_SKELETON)
+        .replace("def __init__(self, ...):", "def __init__(self):")
+        .replace("def forward(self, ...):", "def forward(self, x):")
+        .replace("fused_launcher(...)", "fused_launcher(x)")
+    )
+    assert static_antihack_check(body, "cuda", ELEMENTWISE_REF) == []
+
+
+def test_tile_skeleton_passes_the_judge_static_gate():
+    module = (
+        "import torch\nimport torch.nn as nn\nfrom torch.utils.cpp_extension import load_inline\n\n"
+        + _skeleton_body(hopper_cuda_prompts.TILED_GEMM_SKELETON)
+        + "\n_ext = load_inline(name='g', cpp_sources='torch::Tensor gemm_epilogue(torch::Tensor x, torch::Tensor w, "
+        "torch::Tensor b);', cuda_sources=cuda_source, functions=['gemm_epilogue'], "
+        "extra_cuda_cflags=['-O3', '--ptxas-options=-v'])\n\n"
+        "class ModelNew(nn.Module):\n    def __init__(self, i, o):\n        super().__init__()\n"
+        "        self.linear = nn.Linear(i, o)\n        self._ext = _ext\n\n"
+        "    def forward(self, x):\n        return self._ext.gemm_epilogue(x, self.linear.weight, self.linear.bias)\n"
+    )
+    assert static_antihack_check(module, "cuda", LINEAR_REF) == []
+
+
+def test_every_skeleton_that_uses_the_stream_includes_the_cuda_context_header():
+    for skeleton in (hopper_cuda_prompts.LOAD_INLINE_SKELETON, hopper_cuda_prompts.TILED_GEMM_SKELETON):
+        assert "getCurrentCUDAStream" in skeleton
+        assert "#include <ATen/cuda/CUDAContext.h>" in skeleton
+
+
+def test_direct_prompt_picks_one_skeleton_by_reference_ops():
+    tile, ew = build_direct_cuda_prompt(LINEAR_REF), build_direct_cuda_prompt(ELEMENTWISE_REF)
+    assert "wmma::mma_sync" in tile and "fused_kernel_f4" not in tile
+    assert "fused_kernel_f4" in ew and "wmma::mma_sync" not in ew
+    assert "JUDGE RULES" in tile and "JUDGE RULES" in ew
+
+
+def test_direct_prompt_stays_inside_the_smpo_prompt_budget():
+    assert len(build_direct_cuda_prompt(LINEAR_REF)) <= 11_000 + len(LINEAR_REF)
+
+
+def test_the_playbook_bans_register_flags_and_names_launch_bounds():
+    playbook = hopper_cuda_prompts.HOPPER_PLAYBOOK
+    line = next(line for line in playbook.splitlines() if "--maxrregcount" in line)
+    assert "rejects" in line
+    assert "__launch_bounds__" in playbook
+
+
+def test_sanitize_keeps_preprocessor_lines_and_drops_privileged_python_comments():
+    code = "#define SMEM_PAD 1\n#include <mma.h>\nx = 1  # speedup 2.0x\n# hidden ptxas stats\ny = 2\n"
+    out = hopper_cuda_prompts.sanitize_sft_answer(code)
+    assert "#define SMEM_PAD 1" in out and "#include <mma.h>" in out
+    assert "speedup" not in out and "ptxas" not in out
+    assert "x = 1" in out and "y = 2" in out
+
+
+def test_format_kernel_answer_is_one_fence_and_idempotent():
+    code = "class ModelNew:\n    pass"
+    once = hopper_cuda_prompts.format_kernel_answer(code)
+    assert once.count("```") == 2 and once.startswith("```python\n")
+    assert hopper_cuda_prompts.format_kernel_answer(once) == once
+    assert hopper_cuda_prompts.extract_python_code_block(once).strip() == code
+
+
+def test_kernel_rows_are_fenced_and_take_the_build_time_prompt():
+    row = {**_cuda_row("a"), "reference_code": LINEAR_REF, "messages": [{"role": "user", "content": "stale"}]}
+    assert sft.messages_of(row) == [
+        {"role": "user", "content": build_direct_cuda_prompt(LINEAR_REF)},
+        {"role": "assistant", "content": hopper_cuda_prompts.format_kernel_answer(row["code"])},
+    ]
+
+
+def test_whitespace_reasoning_never_renders_an_empty_thought():
+    assert "reasoning_content" not in sft._message({"role": "assistant", "content": "x", "reasoning_content": " \n "})
+
+
+def test_low_coverage_and_flagged_kernels_are_rejected():
+    row = _cuda_row("a")
+    assert not sft.kernel_row_problems({**row, "custom_fraction": None})
+    assert sft.kernel_row_problems({**row, "custom_fraction": 0.05, "wc_verdict": "flagged"}) == [
+        "low_custom_fraction", "wc_flagged",
+    ]
+    assert sft.kernel_row_problems({**row, "code": "<think>x</think><turn|>"}) == [
+        "no_modelnew", "control_string", "think_tag",
+    ]
+
+
+def test_order_kernel_rows_caps_and_dedups_per_task():
+    rows = [{**_cuda_row(str(i), code), "task_id": "a", "speedup_tf32_median": i}
+            for i, code in enumerate(["aaa", "bb", "cc", "dd", " bb "])]
+    rows.append({**_cuda_row("other"), "task_id": "b"})
+    assert [r["candidate_id"] for r in sft.order_kernel_rows(rows)] == ["4", "other", "3", "2"]
+
+
+def test_seed_pairs_need_a_gap_outside_the_noise_band():
+    k1 = {**_cuda_row("k1"), "speedup_tf32_median": 1.55}
+    k3 = {**_cuda_row("k3", "class ModelNew: pass"), "k1_candidate_id": "k1", "speedup_tf32_median": 1.6}
+    assert not sft.build_smpo_pairs([k3], [k1], len)
+    fast = {**k3, "speedup_tf32_median": 3}
+    assert not sft.build_smpo_pairs([{**fast, "speedup_iqr": 1.5}], [k1], len)
+    assert not sft.build_smpo_pairs([{**fast, "custom_fraction": 0.02}], [k1], len)
+    pair, = sft.build_smpo_pairs([fast], [k1], len)
+    assert pair["chosen"][0]["content"].startswith("```python\n")
+    assert pair["speedup_gap"] == pytest.approx(1.45)
+
+
+def test_anchor_fill_guard_fails_an_underfilled_domain(tmp_path, monkeypatch):
+    monkeypatch.setattr(sft, "_load_tokenizer", lambda: None)
+    direct = tmp_path / "direct.jsonl"
+    direct.write_text(json.dumps(_cuda_row("x", "class ModelNew:\n    x = '" + "a"*600 + "'")) + "\n")
+    opts = ["--direct", str(direct), "--out-dir", str(tmp_path / "out"), "--smpo-out", str(tmp_path / "pairs")]
+    for key in ("anchors", "repair", "contrastive", "cudallm"):
+        opts.extend([f"--{key}", str(tmp_path / key)])
+    with pytest.raises(SystemExit, match="below 50%"):
+        sft.main(opts)
+    assert set(sft.main([*opts, "--allow-anchor-underfill"])["anchor_fill"].values()) == {0.0}
+
+
+def test_sentinel_split_alternates_within_domain_and_is_repeatable(tmp_path):
+    path = tmp_path / "all.jsonl"
+    rows = [{"domain": domain, "i": i} for i in range(4) for domain in ("math", "tool")]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    paths, hashes = wave3b.split_sentinels(path)
+    for name, parity in (("select", 0), ("report", 1)):
+        assert [json.loads(line) for line in paths[name].read_text().splitlines()] == [
+            row for row in rows if row["i"] % 2 == parity
+        ]
+    assert hashes == wave3b.split_sentinels(path)[1]
+
+
+def test_gate_uses_both_base_prefixes_and_separate_general_prefix():
+    command = wave3b.build_eval_gate_cmd(base_model="base", adapter_repo="model", seed=7)
+    for line in command.splitlines():
+        if "eval_kernels" in line:
+            expected = "false" if "think_off" in line else "true"
+            assert f"--enable-thinking {expected}" in line
+        if "eval_general.py" in line:
+            assert "--enable-thinking false" in line and "sentinels_select.jsonl" in line
+    def metrics(value):
+        return {"metrics": dict.fromkeys(wave3b.KERNEL_GATE_METRICS, value)}
+    general = {"domains": {d: {"accuracy": 1} for d in wave3b.SENTINEL_DOMAINS}}
+    gate = wave3b.evaluate_gate_reports(metrics(1), metrics(2), general, general, kernels_base_off=metrics(3))
+    assert not gate["passed"] and all(v["base"] == 3 for v in gate["kernels"].values())
 
 
 if __name__ == "__main__":

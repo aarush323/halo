@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import os
@@ -12,6 +13,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +37,7 @@ SENTINELS_PATH = ROOT / "data_cache" / "general_sentinels" / "sentinels_4domains
 BASE_MODEL = "google/gemma-4-26B-A4B-it"
 DEFAULT_ADAPTER_REPO = "dear-basketball/gemma4-26b-cuda-lora-r01"
 DEFAULT_BUCKET = "prathameshk421/halo-runs"
-DEFAULT_MOUNT_LOCAL = "competition:/workspace/competition:ro"
+REPO_MOUNT_SPEC = ".:/workspace/repo_src:ro"
 WAVE3B_INPUTS_PREFIX = "wave3b_inputs"
 WAVE3B_OUTPUTS_PREFIX = "wave3b"
 
@@ -167,13 +169,15 @@ def run_hf_job(
     flavor: str,
     timeout: str,
     cmd: str,
-    mount_local: str = DEFAULT_MOUNT_LOCAL,
+    mount_local: str = REPO_MOUNT_SPEC,
     dry_run: bool = False,
     failover: bool = True,
 ) -> dict[str, Any]:
     """Invoke competition/infra/hf_job_runner.py and return its parsed JSON record."""
     if not dry_run:
         _run_checked([sys.executable, "-m", "pytest", "tests/cpu/competition"], label="competition tests")
+    if mount_local == REPO_MOUNT_SPEC:
+        cmd = "cd /workspace/repo_src && export PYTHONPATH=/workspace/repo_src\n" + cmd
     argv = [
         sys.executable,
         str(RUNNER_SCRIPT),
@@ -301,6 +305,29 @@ def verify_adapter_repo(repo_id: str, token: str) -> dict[str, Any]:
     }
 
 
+def split_sentinels(source: Path, *, write: bool = True) -> tuple[dict[str, Path], dict[str, str]]:
+    """Alternate rows within each domain and fingerprint the exact input bytes."""
+    parts: dict[str, list[bytes]] = {"select": [], "report": []}
+    counts = Counter()
+    for line in source.read_bytes().splitlines():
+        if line.strip():
+            domain = json.loads(line)["domain"]
+            part = "report" if counts[domain] % 2 else "select"
+            parts[part].append(line + b"\n")
+            counts[domain] += 1
+    paths, hashes = {}, {}
+    for part, lines in parts.items():
+        path = source.with_name(f"sentinels_{part}.jsonl")
+        data = b"".join(lines)
+        paths[part] = path
+        hashes[part] = hashlib.sha256(data).hexdigest()
+        if write and (not path.exists() or path.read_bytes() != data):
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                tmp.write(data)
+            Path(tmp.name).replace(path)
+    return paths, hashes
+
+
 def stage_eval_inputs(
     *,
     bucket: str,
@@ -313,9 +340,10 @@ def stage_eval_inputs(
     for label, path in (("dev_kernels", dev_path), ("sentinels", sentinels_path)):
         if not path.is_file() or path.stat().st_size == 0:
             raise FileNotFoundError(f"Required {label} file missing or empty: {path}")
+    splits, hashes = split_sentinels(sentinels_path, write=not dry_run)
     uploads = [
         (dev_path, f"{WAVE3B_INPUTS_PREFIX}/dev.jsonl"),
-        (sentinels_path, f"{WAVE3B_INPUTS_PREFIX}/sentinels_4domains.jsonl"),
+        *((path, f"{WAVE3B_INPUTS_PREFIX}/{path.name}") for path in splits.values()),
     ]
     if not dry_run:
         if not token:
@@ -328,21 +356,23 @@ def stage_eval_inputs(
     return {
         "bucket": bucket,
         "staged": not dry_run,
+        "sentinel_sha256": hashes,
         "files": {remote: str(local) for local, remote in uploads},
     }
 
 
-def pull_eval_reports(*, bucket: str, token: str, local_dir: Path) -> dict[str, Path]:
-    """Download the four Wave 3B JSON evaluation reports from the HF bucket."""
+def pull_eval_reports(*, bucket: str, token: str, local_dir: Path, sentinel_split: str) -> dict[str, Path]:
+    """Download both base kernel reports and the adapter and sentinel reports from the HF bucket."""
     _configure_tls()
     local_dir.mkdir(parents=True, exist_ok=True)
     names = {
         "kernels_base": "eval_kernels_base.json",
+        "kernels_base_off": "eval_kernels_base_think_off.json",
         "kernels_r01": "eval_kernels_r01.json",
         "general_base": "eval_general_base.json",
         "general_r01": "eval_general_r01.json",
     }
-    downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{fname}", local_dir / fname) for fname in names.values()]
+    downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}/{fname}", local_dir / fname) for fname in names.values()]
     HfApi(token=token).download_bucket_files(bucket, files=downloads, raise_on_missing_files=True)
     return {key: local_dir / fname for key, fname in names.items()}
 
@@ -353,20 +383,23 @@ def evaluate_gate_reports(
     general_base: dict[str, Any],
     general_r01: dict[str, Any],
     *,
+    kernels_base_off: dict[str, Any],
     max_drop_pp: float = MAX_SENTINEL_DROP_PP,
 ) -> dict[str, Any]:
     """Compare R01-sft against Base on dev-48 kernels and all 4 general sentinels."""
     failures: list[str] = []
 
     base_k = kernels_base.get("metrics", {})
+    off_k = kernels_base_off["metrics"]
     r01_k = kernels_r01.get("metrics", {})
     kernel_checks: dict[str, Any] = {}
-    for label, metrics in (("base", base_k), ("r01", r01_k)):
+    for label, metrics in (("base", base_k), ("base_think_off", off_k), ("r01", r01_k)):
         invalid = int(metrics.get("invalid_episodes", 0))
         if invalid > 0:
             failures.append(f"kernels_{label}: invalid_episodes={invalid}")
+    valid = not failures
     for metric in KERNEL_GATE_METRICS:
-        b_val = float(base_k[metric])
+        b_val = max(float(base_k[metric]), float(off_k[metric]))
         r_val = float(r01_k[metric])
         delta = round(r_val - b_val, 4)
         beats = r_val > b_val
@@ -379,6 +412,7 @@ def evaluate_gate_reports(
     sentinel_checks: dict[str, Any] = {}
     for domain in SENTINEL_DOMAINS:
         if domain not in base_domains or domain not in r01_domains:
+            valid = False
             failures.append(f"sentinel {domain}: missing from report")
             continue
         b_acc = float(base_domains[domain]["accuracy"])
@@ -399,6 +433,7 @@ def evaluate_gate_reports(
     return {
         "verdict": "GATE_PASS" if passed else "GATE_FAIL_REPLAN",
         "passed": passed,
+        "valid": valid,
         "kernels": kernel_checks,
         "sentinels": sentinel_checks,
         "failures": failures,
@@ -439,35 +474,38 @@ def build_eval_gate_cmd(
     base_model: str,
     adapter_repo: str,
     seed: int,
-    enable_thinking: str = "false",
+    kernel_enable_thinking: str = "true",
+    general_enable_thinking: str = "false",
+    sentinel_split: str = "select",
     max_tasks: int | None = None,
     max_per_domain: int | None = None,
 ) -> str:
-    """Build the 1xH200 cold-load dev-48 kernel eval + 240-sentinel eval command."""
+    """Build the 1xH200 cold-load dev-48 kernel eval + sentinel eval command."""
     q_base = shlex.quote(base_model)
     q_adapter = shlex.quote(adapter_repo)
     extra_k = f" --max-tasks {max_tasks}" if max_tasks is not None else ""
     extra_g = f" --max-per-domain {max_per_domain}" if max_per_domain is not None else ""
     dev_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/dev.jsonl"
-    sent_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/sentinels_4domains.jsonl"
-    out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}"
+    sent_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/sentinels_{sentinel_split}.jsonl"
+    out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}"
     return "\n".join(
         [
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
-            "export PYTHONPATH=/workspace",
+            'export PYTHONPATH="$PWD"',
             "export HF_HOME=/outputs/hf",
             f"mkdir -p {out_dir}",
             *[
                 f"python3 competition/eval_kernels.py --model {model} --problems {dev_in} "
-                f"--seed {seed} --samples 1 --turns 1 --enable-thinking {enable_thinking} "
+                f"--seed {seed} --samples 1 --turns 1 --enable-thinking {thinking} "
                 f"--output {out_dir}/eval_kernels_{tag}.json{extra_k}"
-                for tag, model in (("base", q_base), ("r01", q_adapter))
+                for tag, model, thinking in (("base", q_base, "true"), ("base_think_off", q_base, "false"),
+                                             ("r01", q_adapter, kernel_enable_thinking))
             ],
             f"python3 competition/eval_general.py --model {q_base} --sentinels {sent_in} "
-            f"--seed {seed} --enable-thinking {enable_thinking} --output {out_dir}/eval_general_base.json{extra_g}",
+            f"--seed {seed} --enable-thinking {general_enable_thinking} --output {out_dir}/eval_general_base.json{extra_g}",
             f"python3 competition/eval_general.py --model {q_adapter} --sentinels {sent_in} "
-            f"--seed {seed} --enable-thinking {enable_thinking} --baseline-json {out_dir}/eval_general_base.json "
+            f"--seed {seed} --enable-thinking {general_enable_thinking} --baseline-json {out_dir}/eval_general_base.json "
             f"--output {out_dir}/eval_general_r01.json{extra_g}",
         ]
     )
@@ -647,13 +685,21 @@ def cmd_train_sft(args: argparse.Namespace) -> int:
 
 def cmd_eval_gate(args: argparse.Namespace) -> int:
     """Stage dev-48 + sentinels, run Base vs R01-sft evals on 1xH200, and enforce the gate."""
-    state_path = WAVE3B_DIR / "eval_gate.json"
+    local_dir = WAVE3B_DIR / args.sentinel_split
+    state_path = local_dir / "eval_gate.json"
+    eval_settings = {
+        "base_model": args.base_model, "adapter_repo": args.adapter_repo, "seed": args.seed,
+        "kernel_enable_thinking": args.kernel_enable_thinking, "general_enable_thinking": args.general_enable_thinking,
+        "max_tasks": args.max_tasks, "max_per_domain": args.max_per_domain, "max_drop_pp": args.max_sentinel_drop_pp,
+    }
     if not args.dry_run:
         cached = _load_completed_state(state_path, force=args.force)
-        if cached is not None:
-            sys.stdout.write(json.dumps({"resumed": True, **cached}, indent=2) + "\n")
-            sys.stdout.write(f"{cached['gate']['verdict']}\n")
-            return 0 if cached["gate"]["passed"] else 2
+        if cached and cached.get("settings") == eval_settings:
+            _, hashes = split_sentinels(args.sentinels, write=False)
+            if cached.get("sentinel_sha256") == hashes:
+                sys.stdout.write(json.dumps({"resumed": True, **cached}, indent=2) + "\n")
+                result = "valid" if args.sentinel_split == "report" else "passed"
+                return 0 if cached["gate"][result] else 2
 
     if args.bucket != DEFAULT_BUCKET:
         raise ValueError(f"The runner mounts {DEFAULT_BUCKET} on the primary account")
@@ -675,7 +721,9 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         base_model=args.base_model,
         adapter_repo=args.adapter_repo,
         seed=args.seed,
-        enable_thinking=args.enable_thinking,
+        kernel_enable_thinking=args.kernel_enable_thinking,
+        general_enable_thinking=args.general_enable_thinking,
+        sentinel_split=args.sentinel_split,
         max_tasks=args.max_tasks,
         max_per_domain=args.max_per_domain,
     )
@@ -721,14 +769,17 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     bucket_token = settings.get("HF_TOKEN_SECONDARY") if active_bucket.startswith("aarush323/") else primary_token
     if not bucket_token:
         raise ValueError(f"Missing HF token for bucket download from {active_bucket}")
-    pulled = pull_eval_reports(bucket=active_bucket, token=bucket_token, local_dir=WAVE3B_DIR)
+    pulled = pull_eval_reports(bucket=active_bucket, token=bucket_token, local_dir=local_dir, sentinel_split=args.sentinel_split)
     gate = evaluate_gate_reports(
         json.loads(pulled["kernels_base"].read_text(encoding="utf-8")),
         json.loads(pulled["kernels_r01"].read_text(encoding="utf-8")),
         json.loads(pulled["general_base"].read_text(encoding="utf-8")),
         json.loads(pulled["general_r01"].read_text(encoding="utf-8")),
+        kernels_base_off=json.loads(pulled["kernels_base_off"].read_text()),
         max_drop_pp=args.max_sentinel_drop_pp,
     )
+    if args.sentinel_split == "report":
+        gate["verdict"] = "REPORT"
     record = {
         "status": job_result["status"],
         "stage": "eval-gate",
@@ -742,24 +793,28 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         "usd_est": job_result.get("usd_est"),
         "reports": {k: str(v.relative_to(ROOT)) for k, v in pulled.items()},
         "gate": gate,
+        "sentinel_split": args.sentinel_split,
+        "sentinel_sha256": staging["sentinel_sha256"],
+        "settings": eval_settings,
         "preflight_budget": preflight["budget"],
     }
     _write_json_atomic(state_path, record)
     _record_stage_ledger(
         "wave3b-eval-gate",
-        "dev48_and_sentinels240",
+        f"dev48_and_sentinels_{args.sentinel_split}",
         {"job_id": record["job_id"], "verdict": gate["verdict"], "passed": gate["passed"]},
         account=account,
     )
     sys.stdout.write(json.dumps(record, indent=2) + "\n")
     sys.stdout.write(f"{gate['verdict']}\n")
-    return 0 if gate["passed"] else 2
+    result = "valid" if args.sentinel_split == "report" else "passed"
+    return 0 if gate[result] else 2
 
 
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dry-run", action="store_true", help="Run all local gates and runner dry-run without launching.")
     parser.add_argument("--force", action="store_true", help="Re-run even if a completed state file exists.")
-    parser.add_argument("--mount-local", default=DEFAULT_MOUNT_LOCAL)
+    parser.add_argument("--mount-local", default=REPO_MOUNT_SPEC)
     parser.add_argument("--failover", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--hf-budget-total", type=float, default=HF_BUDGET_TOTAL_USD)
     parser.add_argument("--hf-reserve-floor", type=float, default=HF_RESERVE_FLOOR_USD)
@@ -790,7 +845,9 @@ def build_parser() -> argparse.ArgumentParser:
     gate = sub.add_parser("eval-gate", help="Stage inputs, run dev-48 + 240-sentinel gate on 1xH200.")
     gate.add_argument("--base-model", default=BASE_MODEL)
     gate.add_argument("--adapter-repo", default=DEFAULT_ADAPTER_REPO)
-    gate.add_argument("--enable-thinking", choices=("true", "false"), default="false")
+    gate.add_argument("--kernel-enable-thinking", choices=("true", "false"), default="true")
+    gate.add_argument("--general-enable-thinking", choices=("true", "false"), default="false")
+    gate.add_argument("--sentinel-split", choices=("select", "report"), default="select")
     gate.add_argument("--bucket", default=DEFAULT_BUCKET)
     gate.add_argument("--dev-problems", type=Path, default=DEV_KERNELS_PATH)
     gate.add_argument("--sentinels", type=Path, default=SENTINELS_PATH)

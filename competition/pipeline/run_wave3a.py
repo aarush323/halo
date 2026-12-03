@@ -27,6 +27,8 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from collections import defaultdict, deque
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +42,7 @@ if str(ROOT) not in sys.path:
 
 from competition.infra.env_utils import RUNS, append_ledger, load_env  # noqa: E402
 from competition.infra.hf_job_runner import BUCKET, PRIMARY, SECONDARY, redact  # noqa: E402
-from competition.prompts import build_direct_cuda_prompt  # noqa: E402
+from competition.prompts import build_direct_cuda_prompt, extract_python_code_block, format_kernel_answer  # noqa: E402
 
 LOGGER = logging.getLogger("pipeline.wave3a")
 
@@ -553,16 +555,44 @@ def convert_candidates_for_verifier(
     return count, by_id
 
 
-def convert_cudallm_for_verifier(input_path: Path, out_path: Path) -> tuple[int, dict[str, dict[str, Any]]]:
+CUDALLM_RAW = ROOT / "data_cache/raw/sft_cuda_llm_r1.parquet"
+_CUDALLM_ROW_RE = re.compile(r"cudallm-sft-(\d+)")
+
+
+def load_cudallm_responses(path: Path = CUDALLM_RAW) -> list[str]:
+    """Load original answers in the parquet row order used by the firewall."""
+    try:
+        pq = import_module("pyarrow.parquet")
+    except ImportError as exc:
+        raise SystemExit("Install pyarrow to read the cudaLLM responses parquet") from exc
+    return pq.read_table(path, columns=["responses"]).column("responses").to_pylist()
+
+
+def convert_cudallm_for_verifier(
+    input_path: Path, out_path: Path, responses: list[str] | None = None, *, max_rows: int = 1200,
+) -> tuple[int, dict[str, dict[str, Any]]]:
     """Convert cleaned cudaLLM JSONL into batch_verify_h200.py input JSONL."""
     raw_rows = _read_jsonl(input_path)
-    verifier_rows: list[dict[str, Any]] = []
+    if max_rows < 1:
+        raise ValueError("max_rows must be positive")
+    groups = defaultdict(deque)
+    skipped = 0
     by_id: dict[str, dict[str, Any]] = {}
     for idx, row in enumerate(raw_rows):
-        cid = str(row.get("candidate_id") or row.get("id") or f"cudallm_{idx}")
+        cid = str(row.get("candidate_id") or row.get("row_id") or row.get("id") or f"cudallm_{idx}")
         tid = str(row.get("task_id") or cid)
         ref_code = row.get("reference_code") or row.get("ref_code") or row.get("pytorch_code")
         cand_code = row.get("candidate_code") or row.get("code") or row.get("cuda_code") or row.get("response")
+        if not cand_code and (match := _CUDALLM_ROW_RE.fullmatch(str(row.get("row_id", "")))):
+            if responses is None:
+                responses = load_cudallm_responses()
+            index = int(match[1])
+            if index < len(responses):
+                cand_code = responses[index]
+        cand_code = extract_python_code_block(cand_code or "").strip()
+        if not ref_code or "class ModelNew" not in cand_code:
+            skipped += 1
+            continue
         vrow = {
             "candidate_id": cid,
             "task_id": tid,
@@ -571,10 +601,29 @@ def convert_cudallm_for_verifier(input_path: Path, out_path: Path) -> tuple[int,
             "reference_code": ref_code,
             "candidate_code": cand_code,
         }
-        verifier_rows.append(vrow)
-        by_id[cid] = row
+        groups[str(row.get("ops"))].append((vrow, {**row, "candidate_code": cand_code}))
+    verifier_rows = []
+    remaining = deque(groups.values())
+    while remaining and len(verifier_rows) < max_rows:
+        group = remaining.popleft()
+        verifier_row, original = group.popleft()
+        verifier_rows.append(verifier_row)
+        by_id[verifier_row["candidate_id"]] = original
+        if group:
+            remaining.append(group)
+    LOGGER.info("cudaLLM: selected %d rows across %d ops groups, skipped %d missing code/reference",
+                len(verifier_rows), len(groups), skipped)
     count = _write_jsonl(out_path, verifier_rows)
     return count, by_id
+
+
+def _approx_speedup_iqr(row: dict[str, Any]) -> float | None:
+    """Speedup IQR from the two time IQRs: speedup * sqrt((iqr_r / t_r)^2 + (iqr_c / t_c)^2)."""
+    values = [row.get(k) for k in ("speedup", "reference_ms", "reference_iqr_ms", "candidate_ms", "candidate_iqr_ms")]
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in values) or not (values[1] and values[3]):
+        return None
+    speedup, ref_ms, ref_iqr, cand_ms, cand_iqr = values
+    return round(speedup * math.hypot(ref_iqr / ref_ms, cand_iqr / cand_ms), 6)
 
 
 def enrich_verified_rows(
@@ -610,6 +659,8 @@ def enrich_verified_rows(
             "compile_ok": compiled,
             "correct_4dist": correct_4dist,
             "speedup_tf32_median": speedup,
+            "speedup_iqr": vrow["speedup_iqr"] if vrow.get("speedup_iqr") is not None else _approx_speedup_iqr(vrow),
+            "speedup_iqr_source": "pairs" if vrow.get("speedup_iqr") is not None else "delta_approx",
             "time_ms": vrow.get("candidate_ms"),
             "verifier_feedback": vrow.get("repair_feedback") or "",
             "num_regs": ptxas.get("registers"),
@@ -624,7 +675,8 @@ def enrich_verified_rows(
             "teacher_model": cand.get("teacher_model") or cand.get("model"),
             "usd_est": cand.get("usd_est"),
             "graph_family_id": task.get("graph_family_id") or cand.get("graph_family_id") or tid,
-            "source_dataset": cand.get("source_dataset") or task.get("source_dataset") or "kernelbench-op-graphs",
+            "source_dataset": cand.get("source_dataset") or task.get("source_dataset")
+            or ("sft_cuda_llm_r1" if kind == "cudallm" else "kernelbench-op-graphs"),
         }
         if kind == "repair":
             turn1_prompt = cand.get("turn1_prompt") or prompt
@@ -635,12 +687,10 @@ def enrich_verified_rows(
             merged["turn1_code"] = turn1_code
             merged["repair_prompt"] = repair_prompt
             merged["turn2_code"] = turn2_code
-            if turn1_prompt and turn1_code and repair_prompt and turn2_code:
+            if turn2_code:
                 merged["messages"] = [
-                    {"role": "user", "content": turn1_prompt},
-                    {"role": "assistant", "content": turn1_code},
-                    {"role": "user", "content": repair_prompt},
-                    {"role": "assistant", "content": turn2_code},
+                    {"role": "user", "content": build_direct_cuda_prompt(ref_code) if ref_code else turn1_prompt},
+                    {"role": "assistant", "content": format_kernel_answer(turn2_code)},
                 ]
         elif kind == "contrastive":
             merged["hidden_test_spec"] = task.get("hidden_test_spec")
@@ -1039,11 +1089,11 @@ def cmd_verify_cudallm(args: argparse.Namespace) -> dict[str, Any]:
     if not args.dry_run:
         if not input_path.is_file():
             raise FileNotFoundError(f"Cleaned cudaLLM file not found: {input_path}")
-        count, candidates_by_id = convert_cudallm_for_verifier(input_path, verifier_in)
+        count, candidates_by_id = convert_cudallm_for_verifier(input_path, verifier_in, max_rows=args.max_rows)
         if count == 0:
             raise RuntimeError(f"No rows found in {input_path}")
     else:
-        count = len(_read_jsonl(input_path)) if input_path.is_file() else 0
+        count = min(args.max_rows, len(_read_jsonl(input_path))) if input_path.is_file() else 0
 
     shard_indices = [args.shard_index] if args.shard_index is not None else list(range(args.num_shards))
     verified_rows, elapsed_s = _run_sharded_h200_verify(
@@ -1395,7 +1445,7 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             )
         stage_results["stages"]["retime-contrastive"] = {"verified_rows": len(vrows)}
 
-    # Stage 7: 60/20/20 SFT mix build (exact Gemma-4 tokenizer on cpu-basic or local)
+    # Stage 7: token-weighted SFT mix build (exact Gemma-4 tokenizer on cpu-basic or local)
     if "sft" in active_stages:
         stage_results["stages"]["sft"] = _run_sft_build(args)
 
@@ -1452,6 +1502,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cl = sub.add_parser("verify-cudallm", help="Verify cleaned cudaLLM rows on sharded 1xH200")
     p_cl.add_argument("--input", default=str(DEFAULT_CUDALLM_CLEAN))
     p_cl.add_argument("--output", default=str(DEFAULT_CUDALLM_VERIFIED))
+    p_cl.add_argument("--max-rows", type=int, default=1200)
     p_cl.add_argument("--num-shards", type=int, default=1)
     p_cl.add_argument("--shard-index", type=int, default=None)
     p_cl.add_argument("--mode", choices=("dev_feedback", "final_4dist"), default="final_4dist")
