@@ -368,9 +368,12 @@ def cmd_dev_ab(args: argparse.Namespace) -> None:
                 tag = f"{key}|{impl}|think_{thinking}"
                 if tag in done:
                     continue
-                params: dict[str, Any] = {"temperature": args.temperature, "max_tokens": args.max_tokens}
-                if thinking:
-                    params["enable_thinking"] = thinking
+                params = {
+                    "temperature": args.temperature,
+                    "max_tokens": args.max_tokens,
+                    "reasoning": {"effort": thinking or "none"},
+                    "provider": {"require_parameters": True},
+                }
                 jobs.append((task, tag, prompt, params))
     guard = CostGuard(args.max_usd)
     logger.info("dev-ab: %d candidates to generate", len(jobs))

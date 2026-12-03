@@ -993,6 +993,17 @@ def test_openrouter_uses_the_flat_dev_price_table(teacher_http):
     assert client.chat([{"role": "user", "content": "p"}])["usd_est"] == pytest.approx(0.15 + 0.60)
 
 
+def test_dev_ab_sends_both_reasoning_settings_for_each_dialect(tmp_path, monkeypatch, teacher_http):
+    monkeypatch.setattr(nt, "load_env", lambda: {"OPENROUTER_API_KEY": "test"})
+    monkeypatch.setattr(nt, "STAGE0_DIR", tmp_path)
+    tasks = _write_jsonl(tmp_path / "tasks.jsonl", [{"task_id": "dev-1", "reference_code": "class Model: pass"}])
+    teacher_http.scripted.extend(_completion() for _ in range(4))
+    nt.main(["dev-ab", "--tasks", str(tasks), "--threads", "1"])
+    payloads = [call["json"] for _, call in teacher_http.calls]
+    assert [p["reasoning"]["effort"] for p in payloads] == ["none", "low", "none", "low"]
+    assert all(p["provider"]["require_parameters"] for p in payloads)
+
+
 def test_the_client_factories_refuse_a_missing_key():
     with pytest.raises(SystemExit, match="NEBIUS_API_KEY"):
         nt.make_nebius_client({}, "openai/gpt-oss-120b")
