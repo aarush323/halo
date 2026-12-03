@@ -197,19 +197,26 @@ class _FailoverError(RuntimeError):
 class NebiusClient(TeacherClient):
     service = "nebius"
 
-    def __init__(self, api_key: str, model: str, *, pricing: dict | None = None, **kwargs: Any) -> None:
+    def __init__(self, api_key: str, model: str, *, pricing: dict | None = None,
+                 reasoning_effort: str | None = "low", **kwargs: Any) -> None:
         prices = NEBIUS_PRICES_USD_PER_MTOK.get(model, (0.50, 1.80))
         super().__init__(api_key, model, prices=prices, **kwargs)
         self.pricing = pricing
+        self.reasoning_effort = reasoning_effort
 
     def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        response = requests.post(NEBIUS_URL, json=payload, headers=headers, timeout=self.timeout)
+        body = (
+            {**payload, "reasoning_effort": self.reasoning_effort}
+            if self.reasoning_effort and "reasoning_effort" not in payload
+            else payload
+        )
+        response = requests.post(NEBIUS_URL, json=body, headers=headers, timeout=self.timeout)
         if response.status_code != 200:
             if response.status_code in RETRYABLE_STATUS:
                 raise _ApiError(response.status_code, response.text)
             raise _ApiError(response.status_code, response.text)
-        result = self._finish(response.json(), payload)
+        result = self._finish(response.json(), body)
         if self.pricing is not None:
             usage = result["usage"]
             cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
@@ -692,7 +699,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--threads", type=int, default=8)
         p.add_argument("--max-usd", type=float, default=None)
         p.add_argument("--temperature", type=float, default=0.7)
-        p.add_argument("--max-tokens", type=int, default=8192)
+        p.add_argument("--max-tokens", type=int, default=12288)
         p.add_argument("--seed", type=int, default=42)
         if tasks:
             p.add_argument("--tasks", default=str(tasks))

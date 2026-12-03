@@ -1187,5 +1187,15 @@ def test_repair_budget_counts_finished_siblings_before_scheduling(tmp_path, monk
     assert [cid for _, cid, _ in scheduled] == ["wrong"]
 
 
+def test_nebius_client_defaults_reasoning_effort_to_low(teacher_http):
+    teacher_http.scripted.extend([_completion(), _completion()])
+    default_client = nt.NebiusClient("k", "zai-org/GLM-5.4")
+    default_client.chat([{"role": "user", "content": "hi"}])
+    custom_client = nt.NebiusClient("k", "zai-org/GLM-5.4", reasoning_effort="medium")
+    custom_client.chat([{"role": "user", "content": "hi"}])
+    payloads = [call["json"] for _, call in teacher_http.calls]
+    assert [payload["reasoning_effort"] for payload in payloads] == ["low", "medium"]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
