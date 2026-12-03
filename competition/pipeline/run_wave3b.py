@@ -1,0 +1,818 @@
+"""Resumable Wave 3B (R01-sft training + cold-load & sentinel gate) orchestrator."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import certifi
+import yaml
+from huggingface_hub import HfApi
+
+if __package__:
+    from ..infra.env_utils import ROOT, RUNS, append_ledger, load_env
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from infra.env_utils import ROOT, RUNS, append_ledger, load_env
+
+WAVE3B_DIR = RUNS / "wave3b"
+LEDGER_PATH = RUNS / "ledger.jsonl"
+RUNNER_SCRIPT = ROOT / "competition" / "infra" / "hf_job_runner.py"
+SFT_CONFIG_PATH = ROOT / "competition" / "configs" / "r01_sft_gemma4_lora.yaml"
+DEV_KERNELS_PATH = ROOT / "data_cache" / "op_graphs" / "dev.jsonl"
+SENTINELS_PATH = ROOT / "data_cache" / "general_sentinels" / "sentinels_4domains.jsonl"
+
+BASE_MODEL = "google/gemma-4-26B-A4B-it"
+DEFAULT_ADAPTER_REPO = "dear-basketball/gemma4-26b-cuda-lora-r01"
+DEFAULT_BUCKET = "prathameshk421/halo-runs"
+DEFAULT_MOUNT_LOCAL = "competition:/workspace/competition:ro"
+WAVE3B_INPUTS_PREFIX = "wave3b_inputs"
+WAVE3B_OUTPUTS_PREFIX = "wave3b"
+
+HF_BUDGET_TOTAL_USD = 300.0
+HF_RESERVE_FLOOR_USD = 110.0
+FLAVOR_HOURLY_USD: dict[str, float] = {
+    "cpu-basic": 0.01,
+    "h200": 5.0,
+    "h200x2": 10.0,
+    "h200x4": 20.0,
+    "h200x8": 40.0,
+}
+
+KERNEL_GATE_METRICS: tuple[str, ...] = ("Compile%", "Correct_4dist%", "Fast(>1x)%")
+SENTINEL_DOMAINS: tuple[str, ...] = ("if", "knowledge", "math", "tool")
+MAX_SENTINEL_DROP_PP = 3.0
+
+_LOSS_RE = re.compile(r"""(?:['"]loss['"]\s*:\s*|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I)
+_TIMEOUT_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.I)
+
+
+def _configure_tls() -> None:
+    ca_bundle = certifi.where()
+    os.environ.setdefault("SSL_CERT_FILE", ca_bundle)
+    os.environ.setdefault("REQUESTS_CA_BUNDLE", ca_bundle)
+
+
+def _git_head() -> str:
+    return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as stream:
+        json.dump(payload, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+    Path(stream.name).replace(path)
+
+
+def parse_timeout_hours(timeout: str) -> float:
+    """Convert an HF Jobs timeout string (e.g. '30m', '4h') into hours."""
+    match = _TIMEOUT_RE.fullmatch(timeout.strip())
+    if not match:
+        raise ValueError(f"Unsupported timeout format: {timeout!r} (expected e.g. 30m, 4h)")
+    value = float(match.group(1))
+    unit = match.group(2).lower()
+    scale = {"s": 1.0 / 3600.0, "m": 1.0 / 60.0, "h": 1.0, "d": 24.0}[unit]
+    return value * scale
+
+
+def check_hf_budget(
+    flavor: str,
+    timeout: str,
+    *,
+    budget_total: float = HF_BUDGET_TOTAL_USD,
+    reserve_floor: float = HF_RESERVE_FLOOR_USD,
+    ledger_path: Path = LEDGER_PATH,
+) -> dict[str, Any]:
+    """Verify runs/ledger.jsonl leaves >= $110 reserved even at full timeout cost."""
+    spent_usd = 0.0
+    entries = 0
+    if ledger_path.is_file():
+        for line in ledger_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("provider") == "hf_jobs" and row.get("usd_est") is not None:
+                spent_usd += float(row["usd_est"])
+                entries += 1
+    rate = FLAVOR_HOURLY_USD.get(flavor)
+    if rate is None:
+        raise ValueError(f"Unknown HF Jobs flavor for budget estimate: {flavor!r}")
+    max_job_usd = round(rate * parse_timeout_hours(timeout), 4)
+    remaining_before = round(budget_total - spent_usd, 4)
+    remaining_after_max = round(remaining_before - max_job_usd, 4)
+    summary = {
+        "ledger_entries": entries,
+        "spent_usd": round(spent_usd, 4),
+        "budget_total_usd": budget_total,
+        "reserve_floor_usd": reserve_floor,
+        "estimated_max_job_usd": max_job_usd,
+        "remaining_before_usd": remaining_before,
+        "remaining_after_max_usd": remaining_after_max,
+    }
+    if remaining_before < reserve_floor or remaining_after_max < reserve_floor:
+        raise RuntimeError(
+            f"HF Jobs budget gate failed: remaining_before=${remaining_before:.2f}, "
+            f"max_job=${max_job_usd:.2f}, remaining_after_max=${remaining_after_max:.2f} "
+            f"< reserve_floor=${reserve_floor:.2f}"
+        )
+    return summary
+
+
+def audit_sft_config(config_path: Path) -> dict[str, Any]:
+    """Verify Gemma-4 26B-A4B SFT YAML invariants before launching any GPU job."""
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Missing SFT config: {config_path}")
+    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict):
+        raise ValueError(f"SFT config must be a YAML mapping: {config_path}")
+    checks = {
+        "model_name_or_path": cfg.get("model_name_or_path") == BASE_MODEL,
+        "attn_implementation": cfg.get("attn_implementation") == "sdpa",
+        "moe_balancing": cfg.get("moe_balancing") == "none",
+        "expert_parallel_size": cfg.get("expert_parallel_size") == 1,
+        "fsdp_reshard_after_forward": cfg.get("fsdp_reshard_after_forward") is False,
+        "use_peft": cfg.get("use_peft") is True,
+        "lora_target_modules": cfg.get("lora_target_modules") == ["q_proj", "k_proj", "v_proj", "o_proj"],
+        "dataloader_num_workers": cfg.get("dataloader_num_workers") == 2,
+        "output_dir": cfg.get("output_dir") == "/outputs/r01-sft",
+    }
+    failed = [key for key, ok in checks.items() if not ok]
+    if failed:
+        raise ValueError(f"SFT config audit failed on keys {failed} in {config_path}")
+    return {"config": str(config_path.relative_to(ROOT)), "checks": checks}
+
+
+def _run_checked(cmd: list[str], *, label: str) -> str:
+    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"Pre-HF-Job gate failed at {label}: {detail}")
+    return proc.stdout.strip()
+
+
+def run_hf_job(
+    *,
+    name: str,
+    flavor: str,
+    timeout: str,
+    cmd: str,
+    mount_local: str = DEFAULT_MOUNT_LOCAL,
+    dry_run: bool = False,
+    failover: bool = True,
+) -> dict[str, Any]:
+    """Invoke competition/infra/hf_job_runner.py and return its parsed JSON record."""
+    if not dry_run:
+        _run_checked([sys.executable, "-m", "pytest", "tests/cpu/competition"], label="competition tests")
+    argv = [
+        sys.executable,
+        str(RUNNER_SCRIPT),
+        "run",
+        "--name",
+        name,
+        "--flavor",
+        flavor,
+        "--timeout",
+        timeout,
+        "--cmd",
+        cmd,
+        "--mount-local",
+        mount_local,
+        "--failover" if failover else "--no-failover",
+    ]
+    if dry_run:
+        argv.append("--dry-run")
+    proc = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True)
+    stdout = proc.stdout.strip()
+    if not stdout:
+        raise RuntimeError(f"hf_job_runner produced no output (rc={proc.returncode}): {proc.stderr.strip()}")
+    result = json.loads(stdout.splitlines()[-1])
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"HF Job {name!r} failed (status={result.get('status')}, diagnosis={result.get('diagnosis')}): "
+            f"{result.get('log_tail', '')[-500:]}"
+        )
+    return result
+
+
+def run_preflight_gate(
+    *,
+    files_to_verify: list[Path],
+    name: str,
+    flavor: str,
+    timeout: str,
+    cmd: str,
+    mount_local: str,
+    failover: bool,
+    config_path: Path | None = None,
+    budget_total: float = HF_BUDGET_TOTAL_USD,
+    reserve_floor: float = HF_RESERVE_FLOOR_USD,
+) -> dict[str, Any]:
+    """Enforce py_compile, ruff check, config audit, budget floor, and runner --dry-run."""
+    rel_files = [str(p.relative_to(ROOT)) for p in files_to_verify]
+    _run_checked([sys.executable, "-m", "py_compile", *rel_files], label="py_compile")
+    _run_checked(["ruff", "check", *rel_files], label="ruff check")
+    config_audit = audit_sft_config(config_path) if config_path is not None else None
+    budget = check_hf_budget(flavor, timeout, budget_total=budget_total, reserve_floor=reserve_floor)
+    dry_run_result = run_hf_job(
+        name=name,
+        flavor=flavor,
+        timeout=timeout,
+        cmd=cmd,
+        mount_local=mount_local,
+        dry_run=True,
+        failover=failover,
+    )
+    if dry_run_result.get("status") != "dry_run":
+        raise RuntimeError(f"Unexpected runner dry-run status: {dry_run_result}")
+    return {
+        "verified_files": rel_files,
+        "config_audit": config_audit,
+        "budget": budget,
+        "runner_dry_run": dry_run_result,
+    }
+
+
+def extract_loss_metrics(log_text: str) -> dict[str, Any]:
+    """Extract logged loss scalars from training output and check finiteness."""
+    losses: list[float] = []
+    non_finite: list[str] = []
+    for match in _LOSS_RE.finditer(log_text):
+        raw = match.group(1)
+        val = float(raw)
+        if math.isfinite(val):
+            losses.append(val)
+        else:
+            non_finite.append(raw)
+    return {
+        "loss_count": len(losses),
+        "first_loss": losses[0] if losses else None,
+        "last_loss": losses[-1] if losses else None,
+        "all_finite": not non_finite,
+        "non_finite_tokens": non_finite,
+    }
+
+
+def fetch_job_logs(job_id: str, account: str, token: str) -> str:
+    """Fetch job logs from HF Jobs CLI for post-run loss verification."""
+    proc = subprocess.run(
+        ["hf", "jobs", "logs", job_id, "--namespace", account],
+        env={**os.environ, "HF_TOKEN": token},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout
+
+
+def verify_adapter_repo(repo_id: str, token: str) -> dict[str, Any]:
+    """Verify PEFT adapter config and weight files exist on the target Hub repo."""
+    _configure_tls()
+    api = HfApi(token=token)
+    files = sorted(api.list_repo_files(repo_id=repo_id, repo_type="model"))
+    has_config = "adapter_config.json" in files
+    weight_files = [
+        f
+        for f in files
+        if f in {"adapter_model.safetensors", "adapter_model.bin", "adapter_model.safetensors.index.json"}
+        or (f.startswith("adapter_model-") and f.endswith(".safetensors"))
+    ]
+    if not has_config or not weight_files:
+        raise RuntimeError(
+            f"Adapter repo {repo_id!r} missing required files (has_config={has_config}, weight_files={weight_files})"
+        )
+    return {
+        "repo_id": repo_id,
+        "has_adapter_config": has_config,
+        "weight_files": weight_files,
+        "total_files": len(files),
+    }
+
+
+def stage_eval_inputs(
+    *,
+    bucket: str,
+    token: str | None,
+    dev_path: Path,
+    sentinels_path: Path,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Stage gitignored data_cache eval files into the private HF bucket."""
+    for label, path in (("dev_kernels", dev_path), ("sentinels", sentinels_path)):
+        if not path.is_file() or path.stat().st_size == 0:
+            raise FileNotFoundError(f"Required {label} file missing or empty: {path}")
+    uploads = [
+        (dev_path, f"{WAVE3B_INPUTS_PREFIX}/dev.jsonl"),
+        (sentinels_path, f"{WAVE3B_INPUTS_PREFIX}/sentinels_4domains.jsonl"),
+    ]
+    if not dry_run:
+        if not token:
+            raise ValueError("Set HF_TOKEN to stage eval inputs to the private bucket")
+        _configure_tls()
+        api = HfApi(token=token)
+        if not api.bucket_info(bucket).private:
+            raise ValueError(f"Refusing to stage eval inputs into non-private bucket: {bucket}")
+        api.batch_bucket_files(bucket, add=uploads)
+    return {
+        "bucket": bucket,
+        "staged": not dry_run,
+        "files": {remote: str(local) for local, remote in uploads},
+    }
+
+
+def pull_eval_reports(*, bucket: str, token: str, local_dir: Path) -> dict[str, Path]:
+    """Download the four Wave 3B JSON evaluation reports from the HF bucket."""
+    _configure_tls()
+    local_dir.mkdir(parents=True, exist_ok=True)
+    names = {
+        "kernels_base": "eval_kernels_base.json",
+        "kernels_r01": "eval_kernels_r01.json",
+        "general_base": "eval_general_base.json",
+        "general_r01": "eval_general_r01.json",
+    }
+    downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{fname}", local_dir / fname) for fname in names.values()]
+    HfApi(token=token).download_bucket_files(bucket, files=downloads, raise_on_missing_files=True)
+    return {key: local_dir / fname for key, fname in names.items()}
+
+
+def evaluate_gate_reports(
+    kernels_base: dict[str, Any],
+    kernels_r01: dict[str, Any],
+    general_base: dict[str, Any],
+    general_r01: dict[str, Any],
+    *,
+    max_drop_pp: float = MAX_SENTINEL_DROP_PP,
+) -> dict[str, Any]:
+    """Compare R01-sft against Base on dev-48 kernels and all 4 general sentinels."""
+    failures: list[str] = []
+
+    base_k = kernels_base.get("metrics", {})
+    r01_k = kernels_r01.get("metrics", {})
+    kernel_checks: dict[str, Any] = {}
+    for label, metrics in (("base", base_k), ("r01", r01_k)):
+        invalid = int(metrics.get("invalid_episodes", 0))
+        if invalid > 0:
+            failures.append(f"kernels_{label}: invalid_episodes={invalid}")
+    for metric in KERNEL_GATE_METRICS:
+        b_val = float(base_k[metric])
+        r_val = float(r01_k[metric])
+        delta = round(r_val - b_val, 4)
+        beats = r_val > b_val
+        kernel_checks[metric] = {"base": b_val, "r01": r_val, "delta": delta, "beats_base": beats}
+        if not beats:
+            failures.append(f"kernels {metric}: r01={r_val:.2f} did not beat base={b_val:.2f}")
+
+    base_domains = general_base.get("domains", {})
+    r01_domains = general_r01.get("domains", {})
+    sentinel_checks: dict[str, Any] = {}
+    for domain in SENTINEL_DOMAINS:
+        if domain not in base_domains or domain not in r01_domains:
+            failures.append(f"sentinel {domain}: missing from report")
+            continue
+        b_acc = float(base_domains[domain]["accuracy"])
+        r_acc = float(r01_domains[domain]["accuracy"])
+        drop_pp = round((b_acc - r_acc) * 100.0, 4)
+        within_limit = drop_pp <= max_drop_pp
+        sentinel_checks[domain] = {
+            "base_accuracy": b_acc,
+            "r01_accuracy": r_acc,
+            "drop_pp": drop_pp,
+            "max_drop_pp": max_drop_pp,
+            "passed": within_limit,
+        }
+        if not within_limit:
+            failures.append(f"sentinel {domain}: drop={drop_pp:.2f}pp > {max_drop_pp:.2f}pp")
+
+    passed = not failures
+    return {
+        "verdict": "GATE_PASS" if passed else "GATE_FAIL_REPLAN",
+        "passed": passed,
+        "kernels": kernel_checks,
+        "sentinels": sentinel_checks,
+        "failures": failures,
+    }
+
+
+def build_smoke_sft_cmd(config_rel: str) -> str:
+    """Build the 5-step 2xH200 smoke SFT command."""
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+            "export HF_HOME=/outputs/hf",
+            (
+                f"halo launch sft {shlex.quote(config_rel)} --nproc 2 -- "
+                "--max_steps=5 --save_strategy=no --eval_strategy=no "
+                "--output_dir=/outputs/r01-sft-smoke --report_to=none --dataloader_num_workers=2"
+            ),
+        ]
+    )
+
+
+def build_train_sft_cmd(config_rel: str, adapter_repo: str) -> str:
+    """Build the full R01-sft 2xH200 training + explicit hf upload command."""
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+            "export HF_HOME=/outputs/hf",
+            f"halo launch sft {shlex.quote(config_rel)} --nproc 2 -- --dataloader_num_workers=2",
+            f"hf upload {shlex.quote(adapter_repo)} /outputs/r01-sft . --repo-type model --private",
+        ]
+    )
+
+
+def build_eval_gate_cmd(
+    *,
+    base_model: str,
+    adapter_repo: str,
+    seed: int,
+    enable_thinking: str = "false",
+    max_tasks: int | None = None,
+    max_per_domain: int | None = None,
+) -> str:
+    """Build the 1xH200 cold-load dev-48 kernel eval + 240-sentinel eval command."""
+    q_base = shlex.quote(base_model)
+    q_adapter = shlex.quote(adapter_repo)
+    extra_k = f" --max-tasks {max_tasks}" if max_tasks is not None else ""
+    extra_g = f" --max-per-domain {max_per_domain}" if max_per_domain is not None else ""
+    dev_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/dev.jsonl"
+    sent_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/sentinels_4domains.jsonl"
+    out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}"
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+            "export PYTHONPATH=/workspace",
+            "export HF_HOME=/outputs/hf",
+            f"mkdir -p {out_dir}",
+            *[
+                f"python3 competition/eval_kernels.py --model {model} --problems {dev_in} "
+                f"--seed {seed} --samples 1 --turns 1 --enable-thinking {enable_thinking} "
+                f"--output {out_dir}/eval_kernels_{tag}.json{extra_k}"
+                for tag, model in (("base", q_base), ("r01", q_adapter))
+            ],
+            f"python3 competition/eval_general.py --model {q_base} --sentinels {sent_in} "
+            f"--seed {seed} --enable-thinking {enable_thinking} --output {out_dir}/eval_general_base.json{extra_g}",
+            f"python3 competition/eval_general.py --model {q_adapter} --sentinels {sent_in} "
+            f"--seed {seed} --enable-thinking {enable_thinking} --baseline-json {out_dir}/eval_general_base.json "
+            f"--output {out_dir}/eval_general_r01.json{extra_g}",
+        ]
+    )
+
+
+def _record_stage_ledger(stage: str, split: str | None, metrics: dict[str, Any], *, account: str) -> None:
+    # hf_job_runner.py already records billed usd_est per attempt; set usd_est=None here to avoid double-counting.
+    append_ledger(
+        {
+            "provider": "hf_jobs",
+            "account": account,
+            "usd_est": None,
+            "stage": stage,
+            "commit": _git_head(),
+            "split": split,
+            "metrics": {**metrics, "cost_logged_by_runner": True},
+        }
+    )
+
+
+def _load_completed_state(path: Path, *, force: bool) -> dict[str, Any] | None:
+    if force or not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("status") == "COMPLETED":
+        return data
+    return None
+
+
+def cmd_smoke_sft(args: argparse.Namespace) -> int:
+    """Run the 5-step R01-sft smoke test on h200x2."""
+    state_path = WAVE3B_DIR / "smoke_sft.json"
+    if not args.dry_run:
+        cached = _load_completed_state(state_path, force=args.force)
+        if cached is not None:
+            sys.stdout.write(json.dumps({"resumed": True, **cached}, indent=2) + "\n")
+            return 0
+
+    config_rel = str(args.config.resolve().relative_to(ROOT))
+    cmd = build_smoke_sft_cmd(config_rel)
+    preflight = run_preflight_gate(
+        files_to_verify=[Path(__file__).resolve(), RUNNER_SCRIPT],
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        failover=args.failover,
+        config_path=args.config.resolve(),
+        budget_total=args.hf_budget_total,
+        reserve_floor=args.hf_reserve_floor,
+    )
+    if args.dry_run:
+        payload = {"status": "dry_run", "stage": "smoke-sft", "cmd": cmd, "preflight": preflight}
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        return 0
+
+    job_result = run_hf_job(
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        dry_run=False,
+        failover=args.failover,
+    )
+    settings = load_env()
+    account = job_result.get("account", "prathameshk421")
+    token = settings.get("HF_TOKEN_SECONDARY") if account == "aarush323" else settings.get("HF_TOKEN")
+    log_text = job_result.get("log_tail", "")
+    if job_result.get("id") and token:
+        full_logs = fetch_job_logs(job_result["id"], account, token)
+        if full_logs:
+            log_text = full_logs
+    loss_summary = extract_loss_metrics(log_text)
+    if not loss_summary["all_finite"]:
+        raise RuntimeError(f"Smoke SFT produced non-finite loss: {loss_summary}")
+
+    record = {
+        "status": job_result["status"],
+        "stage": "smoke-sft",
+        "at": dt.datetime.now(dt.UTC).isoformat(),
+        "commit": _git_head(),
+        "job_id": job_result.get("id"),
+        "account": account,
+        "flavor": args.flavor,
+        "timeout": args.timeout,
+        "running_secs": job_result.get("running_secs"),
+        "usd_est": job_result.get("usd_est"),
+        "loss_check": loss_summary,
+        "preflight_budget": preflight["budget"],
+    }
+    _write_json_atomic(state_path, record)
+    _record_stage_ledger(
+        "wave3b-smoke-sft",
+        "r01_sft_smoke_5steps",
+        {"job_id": record["job_id"], "status": record["status"], "loss_check": loss_summary},
+        account=account,
+    )
+    sys.stdout.write(json.dumps(record, indent=2) + "\n")
+    return 0
+
+
+def cmd_train_sft(args: argparse.Namespace) -> int:
+    """Run full R01-sft training on h200x2 and upload/verify the PEFT adapter."""
+    state_path = WAVE3B_DIR / "train_sft.json"
+    if not args.dry_run:
+        cached = _load_completed_state(state_path, force=args.force)
+        if cached is not None:
+            sys.stdout.write(json.dumps({"resumed": True, **cached}, indent=2) + "\n")
+            return 0
+
+    config_rel = str(args.config.resolve().relative_to(ROOT))
+    cmd = build_train_sft_cmd(config_rel, args.adapter_repo)
+    preflight = run_preflight_gate(
+        files_to_verify=[Path(__file__).resolve(), RUNNER_SCRIPT],
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        failover=args.failover,
+        config_path=args.config.resolve(),
+        budget_total=args.hf_budget_total,
+        reserve_floor=args.hf_reserve_floor,
+    )
+    if args.dry_run:
+        payload = {
+            "status": "dry_run",
+            "stage": "train-sft",
+            "adapter_repo": args.adapter_repo,
+            "cmd": cmd,
+            "preflight": preflight,
+        }
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        return 0
+
+    job_result = run_hf_job(
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        dry_run=False,
+        failover=args.failover,
+    )
+    settings = load_env()
+    primary_token = settings.get("HF_TOKEN")
+    if not primary_token:
+        raise ValueError("Set HF_TOKEN to verify uploaded adapter repo")
+    adapter_check = verify_adapter_repo(args.adapter_repo, primary_token)
+
+    record = {
+        "status": job_result["status"],
+        "stage": "train-sft",
+        "at": dt.datetime.now(dt.UTC).isoformat(),
+        "commit": _git_head(),
+        "job_id": job_result.get("id"),
+        "account": job_result.get("account", "prathameshk421"),
+        "flavor": args.flavor,
+        "timeout": args.timeout,
+        "running_secs": job_result.get("running_secs"),
+        "usd_est": job_result.get("usd_est"),
+        "adapter_verification": adapter_check,
+        "preflight_budget": preflight["budget"],
+    }
+    _write_json_atomic(state_path, record)
+    _record_stage_ledger(
+        "wave3b-train-sft",
+        "r01_sft_full",
+        {"job_id": record["job_id"], "status": record["status"], "adapter_repo": args.adapter_repo},
+        account=record["account"],
+    )
+    sys.stdout.write(json.dumps(record, indent=2) + "\n")
+    return 0
+
+
+def cmd_eval_gate(args: argparse.Namespace) -> int:
+    """Stage dev-48 + sentinels, run Base vs R01-sft evals on 1xH200, and enforce the gate."""
+    state_path = WAVE3B_DIR / "eval_gate.json"
+    if not args.dry_run:
+        cached = _load_completed_state(state_path, force=args.force)
+        if cached is not None:
+            sys.stdout.write(json.dumps({"resumed": True, **cached}, indent=2) + "\n")
+            sys.stdout.write(f"{cached['gate']['verdict']}\n")
+            return 0 if cached["gate"]["passed"] else 2
+
+    if args.bucket != DEFAULT_BUCKET:
+        raise ValueError(f"The runner mounts {DEFAULT_BUCKET} on the primary account")
+    settings = load_env()
+    primary_token = settings.get("HF_TOKEN")
+    staging = stage_eval_inputs(
+        bucket=args.bucket,
+        token=primary_token,
+        dev_path=args.dev_problems.resolve(),
+        sentinels_path=args.sentinels.resolve(),
+        dry_run=args.dry_run,
+    )
+    if args.failover and settings.get("HF_TOKEN_SECONDARY"):
+        stage_eval_inputs(
+            bucket="aarush323/halo-runs", token=settings["HF_TOKEN_SECONDARY"],
+            dev_path=args.dev_problems.resolve(), sentinels_path=args.sentinels.resolve(), dry_run=args.dry_run,
+        )
+    cmd = build_eval_gate_cmd(
+        base_model=args.base_model,
+        adapter_repo=args.adapter_repo,
+        seed=args.seed,
+        enable_thinking=args.enable_thinking,
+        max_tasks=args.max_tasks,
+        max_per_domain=args.max_per_domain,
+    )
+    preflight = run_preflight_gate(
+        files_to_verify=[
+            Path(__file__).resolve(),
+            RUNNER_SCRIPT,
+            ROOT / "competition" / "eval_kernels.py",
+            ROOT / "competition" / "eval_general.py",
+            ROOT / "competition" / "verifier.py",
+        ],
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        failover=args.failover,
+        budget_total=args.hf_budget_total,
+        reserve_floor=args.hf_reserve_floor,
+    )
+    if args.dry_run:
+        payload = {
+            "status": "dry_run",
+            "stage": "eval-gate",
+            "staging": staging,
+            "cmd": cmd,
+            "preflight": preflight,
+        }
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        return 0
+
+    job_result = run_hf_job(
+        name=args.name,
+        flavor=args.flavor,
+        timeout=args.timeout,
+        cmd=cmd,
+        mount_local=args.mount_local,
+        dry_run=False,
+        failover=args.failover,
+    )
+    account = job_result.get("account", "prathameshk421")
+    active_bucket = job_result["outputs"].removeprefix("hf://buckets/")
+    bucket_token = settings.get("HF_TOKEN_SECONDARY") if active_bucket.startswith("aarush323/") else primary_token
+    if not bucket_token:
+        raise ValueError(f"Missing HF token for bucket download from {active_bucket}")
+    pulled = pull_eval_reports(bucket=active_bucket, token=bucket_token, local_dir=WAVE3B_DIR)
+    gate = evaluate_gate_reports(
+        json.loads(pulled["kernels_base"].read_text(encoding="utf-8")),
+        json.loads(pulled["kernels_r01"].read_text(encoding="utf-8")),
+        json.loads(pulled["general_base"].read_text(encoding="utf-8")),
+        json.loads(pulled["general_r01"].read_text(encoding="utf-8")),
+        max_drop_pp=args.max_sentinel_drop_pp,
+    )
+    record = {
+        "status": job_result["status"],
+        "stage": "eval-gate",
+        "at": dt.datetime.now(dt.UTC).isoformat(),
+        "commit": _git_head(),
+        "job_id": job_result.get("id"),
+        "account": account,
+        "flavor": args.flavor,
+        "timeout": args.timeout,
+        "running_secs": job_result.get("running_secs"),
+        "usd_est": job_result.get("usd_est"),
+        "reports": {k: str(v.relative_to(ROOT)) for k, v in pulled.items()},
+        "gate": gate,
+        "preflight_budget": preflight["budget"],
+    }
+    _write_json_atomic(state_path, record)
+    _record_stage_ledger(
+        "wave3b-eval-gate",
+        "dev48_and_sentinels240",
+        {"job_id": record["job_id"], "verdict": gate["verdict"], "passed": gate["passed"]},
+        account=account,
+    )
+    sys.stdout.write(json.dumps(record, indent=2) + "\n")
+    sys.stdout.write(f"{gate['verdict']}\n")
+    return 0 if gate["passed"] else 2
+
+
+def _add_common_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--dry-run", action="store_true", help="Run all local gates and runner dry-run without launching.")
+    parser.add_argument("--force", action="store_true", help="Re-run even if a completed state file exists.")
+    parser.add_argument("--mount-local", default=DEFAULT_MOUNT_LOCAL)
+    parser.add_argument("--failover", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--hf-budget-total", type=float, default=HF_BUDGET_TOTAL_USD)
+    parser.add_argument("--hf-reserve-floor", type=float, default=HF_RESERVE_FLOOR_USD)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the Wave 3B CLI argument parser."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+
+    smoke = sub.add_parser("smoke-sft", help="Run 5-step R01-sft smoke test on 2xH200.")
+    smoke.add_argument("--config", type=Path, default=SFT_CONFIG_PATH)
+    smoke.add_argument("--name", default="wave3b-r01-sft-smoke")
+    smoke.add_argument("--flavor", default="h200x2")
+    smoke.add_argument("--timeout", default="30m")
+    _add_common_args(smoke)
+    smoke.set_defaults(func=cmd_smoke_sft)
+
+    train = sub.add_parser("train-sft", help="Run full R01-sft training on 2xH200 and upload adapter.")
+    train.add_argument("--config", type=Path, default=SFT_CONFIG_PATH)
+    train.add_argument("--adapter-repo", default=DEFAULT_ADAPTER_REPO)
+    train.add_argument("--name", default="wave3b-r01-sft-train")
+    train.add_argument("--flavor", default="h200x2")
+    train.add_argument("--timeout", default="4h")
+    _add_common_args(train)
+    train.set_defaults(func=cmd_train_sft)
+
+    gate = sub.add_parser("eval-gate", help="Stage inputs, run dev-48 + 240-sentinel gate on 1xH200.")
+    gate.add_argument("--base-model", default=BASE_MODEL)
+    gate.add_argument("--adapter-repo", default=DEFAULT_ADAPTER_REPO)
+    gate.add_argument("--enable-thinking", choices=("true", "false"), default="false")
+    gate.add_argument("--bucket", default=DEFAULT_BUCKET)
+    gate.add_argument("--dev-problems", type=Path, default=DEV_KERNELS_PATH)
+    gate.add_argument("--sentinels", type=Path, default=SENTINELS_PATH)
+    gate.add_argument("--seed", type=int, default=42)
+    gate.add_argument("--max-tasks", type=int, default=None)
+    gate.add_argument("--max-per-domain", type=int, default=None)
+    gate.add_argument("--max-sentinel-drop-pp", type=float, default=MAX_SENTINEL_DROP_PP)
+    gate.add_argument("--name", default="wave3b-r01-eval-gate")
+    gate.add_argument("--flavor", default="h200")
+    gate.add_argument("--timeout", default="3h")
+    _add_common_args(gate)
+    gate.set_defaults(func=cmd_eval_gate)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for Wave 3B orchestration."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

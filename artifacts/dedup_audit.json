@@ -1,0 +1,367 @@
+{
+  "cleaned_pool_vs_holdout": {
+    "compute_eval": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.0144076840981857,
+      "op_dag_overlaps": 0
+    },
+    "dev": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.3786407766990291,
+      "op_dag_overlaps": 0
+    },
+    "flashinfer_bench": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.03409090909090909,
+      "op_dag_overlaps": 0
+    },
+    "kernelbench_L1": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.49748743718592964,
+      "op_dag_overlaps": 0
+    },
+    "kernelbench_L2": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.4972375690607735,
+      "op_dag_overlaps": 0
+    },
+    "kernelbench_L3": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.3799126637554585,
+      "op_dag_overlaps": 0
+    },
+    "kernelbench_L4": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.2765957446808511,
+      "op_dag_overlaps": 0
+    },
+    "locked_ood": {
+      "jaccard_overlaps": 0,
+      "max_jaccard": 0.4852941176470588,
+      "op_dag_overlaps": 0
+    }
+  },
+  "config": {
+    "banned_datasets": [
+      "GPUMODE/KernelBook",
+      "SakanaAI/AI-CUDA-Engineer-Archive",
+      "hkust-nlp/drkernel-validation-data",
+      "marin-community/glm-5.2-kernelgym-rollouts",
+      "Infatoshi/kernelbench-",
+      "ScalingIntelligence/kernelbench-samples",
+      "kcxain/KernelZero-CUDA-SFT"
+    ],
+    "banned_markers": [
+      "kernelbench",
+      "kernel_bench",
+      "compute-eval",
+      "compute_eval",
+      "compute eval",
+      "flashinfer",
+      "kernelbook",
+      "cuda-engineer-archive",
+      "kernelzero",
+      "kernelgym",
+      "drkernel-validation",
+      "tritonbench"
+    ],
+    "firewall_layers": 4,
+    "jaccard_dedup_threshold": 0.85,
+    "jaccard_drop_threshold": 0.5,
+    "ngram": 5,
+    "unit": "token"
+  },
+  "cross_split_clean": {
+    "clean": true,
+    "max_jaccard": 0.4962962962962963,
+    "pairs": {
+      "dev_locked_ood": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.45901639344262296,
+        "op_dag_overlaps": 0
+      },
+      "train_dev": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.4594594594594595,
+        "op_dag_overlaps": 0
+      },
+      "train_locked_ood": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.4962962962962963,
+        "op_dag_overlaps": 0
+      }
+    },
+    "threshold": 0.5
+  },
+  "family_disjointness": {
+    "clean": true,
+    "counts": {
+      "dev": 48,
+      "locked_ood": 100,
+      "train": 60
+    },
+    "overlap": {
+      "dev_locked_ood": [],
+      "train_dev": [],
+      "train_locked_ood": []
+    }
+  },
+  "input_counts": {
+    "cuda_agent_ops": 6000,
+    "cudallm_sft": 8920,
+    "drkernel_gt": 71996
+  },
+  "layer4": {
+    "dropped": 11299,
+    "examples": [
+      {
+        "parent": "cudallm-sft-31",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-81",
+        "score": 0.8636363636363636,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-34",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-95",
+        "score": 0.8636363636363636,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-51",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-268",
+        "score": 0.8636363636363636,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-71",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-288",
+        "score": 0.9111111111111111,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-31",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-306",
+        "score": 0.9111111111111111,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-34",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-621",
+        "score": 0.8636363636363636,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-34",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-826",
+        "score": 0.8636363636363636,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-660",
+        "reason": "exact normalized AST",
+        "row_id": "cudallm-sft-917",
+        "score": 1.0,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-658",
+        "reason": "exact normalized AST",
+        "row_id": "cudallm-sft-924",
+        "score": 1.0,
+        "source": "cudallm_sft"
+      },
+      {
+        "parent": "cudallm-sft-1020",
+        "reason": "near-duplicate graph",
+        "row_id": "cudallm-sft-1161",
+        "score": 0.8666666666666667,
+        "source": "cudallm_sft"
+      }
+    ],
+    "input": 83992,
+    "max_kept_pairwise_jaccard": 0.8494623655913979,
+    "remaining": 72693,
+    "remaining_by_source": {
+      "cuda_agent_ops": 3869,
+      "cudallm_sft": 8409,
+      "drkernel_gt": 60415
+    }
+  },
+  "layer_drops": {
+    "cuda_agent_ops": {
+      "input": 6000,
+      "layer1_dropped": 0,
+      "layer2_dropped": 102,
+      "layer2_no_op_dag": 5,
+      "layer3_dropped": 521,
+      "layer3_max_kept_jaccard": 0.4972375690607735,
+      "remaining_after_layer3": 5377
+    },
+    "cudallm_sft": {
+      "input": 8920,
+      "layer1_dropped": 0,
+      "layer2_dropped": 133,
+      "layer2_no_op_dag": 11,
+      "layer3_dropped": 228,
+      "layer3_max_kept_jaccard": 0.4959349593495935,
+      "remaining_after_layer3": 8559
+    },
+    "drkernel_gt": {
+      "input": 71996,
+      "layer1_dropped": 0,
+      "layer2_dropped": 472,
+      "layer2_no_op_dag": 52,
+      "layer3_dropped": 1468,
+      "layer3_max_kept_jaccard": 0.49748743718592964,
+      "remaining_after_layer3": 70056
+    }
+  },
+  "max_remaining_jaccard_any_split": 0.49748743718592964,
+  "nonempty_reference_counts": {
+    "compute_eval": 591,
+    "dev": 48,
+    "flashinfer_bench": 161,
+    "kernelbench_L1": 100,
+    "kernelbench_L2": 100,
+    "kernelbench_L3": 50,
+    "kernelbench_L4": 20,
+    "locked_ood": 100
+  },
+  "output_counts": {
+    "cuda_agent_ops": 3869,
+    "cudallm_sft": 8409,
+    "drkernel_gt": 60415,
+    "split_dev": 48,
+    "split_locked_ood": 100,
+    "split_train": 600
+  },
+  "output_sha256": {
+    "cuda_agent_ops.jsonl": "f83d2031895f8a96a623166aaf3ec1e16c5147b9d28a9e1abe20569ace20661f",
+    "cudallm_sft.jsonl": "4fb8e01d948f8e2a89de2321df01bb9e57daf7aa963fe7cf426715bd02cedfe1",
+    "dev.jsonl": "76d61538b75d99cdda6f4d067bc714f6dc3439acbdfa7a13eff05ffaee55508d",
+    "drkernel_gt.jsonl": "eee24e7ab62ad2c9c75a5f5ee67acaad8d2c8c870466704956d1b7fc97e1d5df",
+    "locked_ood.jsonl": "d85e12b65f0e4fae94cfc6b07fa0153f0510ab42eb6dd51fad76ba7b900b3450",
+    "train.jsonl": "8a4757baf04260c5078c8e225ec17ee73f12259b1fc5684bee7effa88e85edd8"
+  },
+  "pass": true,
+  "raw_counts": {
+    "cuda_agent_ops": 6000,
+    "cudallm_sft": 8920,
+    "drkernel_gt": 71996
+  },
+  "reference_counts": {
+    "compute_eval": 591,
+    "dev": 48,
+    "flashinfer_bench": 169,
+    "kernelbench_L1": 100,
+    "kernelbench_L2": 100,
+    "kernelbench_L3": 50,
+    "kernelbench_L4": 20,
+    "locked_ood": 100
+  },
+  "split_audit": {
+    "dev": {
+      "compute_eval": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.005,
+        "op_dag_overlaps": 0
+      },
+      "flashinfer_bench": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.012195121951219513,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L1": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.2235294117647059,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L2": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.1864406779661017,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L3": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.12096774193548387,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L4": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.1588785046728972,
+        "op_dag_overlaps": 0
+      }
+    },
+    "locked_ood": {
+      "compute_eval": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.0061068702290076335,
+        "op_dag_overlaps": 0
+      },
+      "flashinfer_bench": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.04819277108433735,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L1": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.2631578947368421,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L2": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.29285714285714287,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L3": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.15267175572519084,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L4": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.20408163265306123,
+        "op_dag_overlaps": 0
+      }
+    },
+    "train": {
+      "compute_eval": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.006094702297233943,
+        "op_dag_overlaps": 0
+      },
+      "flashinfer_bench": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.01152073732718894,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L1": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.2066115702479339,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L2": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.17222222222222222,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L3": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.11564625850340136,
+        "op_dag_overlaps": 0
+      },
+      "kernelbench_L4": {
+        "jaccard_overlaps": 0,
+        "max_jaccard": 0.1440677966101695,
+        "op_dag_overlaps": 0
+      }
+    }
+  }
+}

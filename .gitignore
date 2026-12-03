@@ -111,3 +111,12 @@ trainer_output/
 # Local-only signing keys / credentials (never commit)
 keys/
 *.pem
+
+# Competition runtime artifacts and raw dataset caches (keep repo <10 MB/file, <100 MB total)
+runs/
+work_cache/
+data_cache/
+*.parquet
+*.jsonl
+PROGRESS.md
+ORCHESTRATION_NOTES.md

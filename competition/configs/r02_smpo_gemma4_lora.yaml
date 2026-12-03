@@ -1,0 +1,77 @@
+# Stage 2 SMPO (R02-smpo) — Gemma-4 26B-A4B Attention LoRA contrastive speedup optimization on 2x H200
+# Verified against halo/configs/preference.py and agent-docs/training-methods/preference/smpo.md
+
+# --- Model ---
+# At launch, override --model_name_or_path with merged R01-sft directory or resume adapter path
+model_name_or_path: google/gemma-4-26B-A4B-it
+attn_implementation: sdpa
+moe_balancing: none
+
+# --- Parallelism (2x H200 pure DP, ZeRO-2) ---
+expert_parallel_size: 1
+fsdp_reshard_after_forward: false
+
+# --- PEFT (Attention projections only) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# --- Dataset ---
+dataset:
+  - dear-basketball/ft-gemma-cuda-smpo@train
+test_size: 0.02
+
+# --- Tokens & Chat Template ---
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+force_chat_template: true
+pad_token: "<pad>"
+
+# --- SMPO Hyperparameters (chosen_sft_ratio: 1.0 avoids CE on rejected completions) ---
+beta: 1.0
+initial_margin: 0.2
+target_margin: 0.4
+use_margin_schedule: true
+chosen_sft_ratio: 1.0
+loss_type: smooth_lower_bound
+lower_clip_percentile: 0.02
+min_log_prob: -2.3
+padding_free: false
+
+# --- Sequence Lengths ---
+max_length: 8192
+max_prompt_length: 4096  # the direct eval prompt (~2.5k tokens) plus a KernelBench reference
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 2.0
+learning_rate: 1.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Checkpointing & Evaluation ---
+output_dir: /outputs/r02-smpo
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 50
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+
+# --- Logging & DataLoader ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+seed: 42

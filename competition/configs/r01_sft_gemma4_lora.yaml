@@ -1,0 +1,70 @@
+# Stage 1 SFT (R01-sft) — Gemma-4 26B-A4B Attention LoRA (r=64, alpha=128) on 2x H200 (pure DP, ZeRO-2)
+# Verified against halo/configs/sft.py, agent-docs/models/gemma4.md, and agent-docs/training-methods/sft.md
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+attn_implementation: sdpa
+moe_balancing: none
+
+# --- Parallelism (2x H200 pure DP, ZeRO-2) ---
+expert_parallel_size: 1
+fsdp_reshard_after_forward: false
+
+# --- PEFT (Attention projections only; router & vision tower remain frozen) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# --- Dataset ---
+dataset:
+  - dear-basketball/ft-gemma-cuda-data@train
+conversation_field: messages
+tools_field: tools
+test_size: 0.02
+
+# --- Tokens & Chat Template ---
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+force_chat_template: true
+train_on_completions_only: true
+assistant_message_template: "<|turn>model\n"
+pad_token: "<pad>"
+
+# --- Packing & Length ---
+packing: true
+max_length: 8192
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 2.0
+learning_rate: 5.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Checkpointing & Evaluation ---
+output_dir: /outputs/r01-sft
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 50
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+
+# --- Logging & DataLoader ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+remove_unused_columns: false
+dataloader_num_workers: 2
+seed: 42

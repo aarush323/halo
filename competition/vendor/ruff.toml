@@ -1,0 +1,2 @@
+extend = "../../pyproject.toml"
+extend-exclude = ["kernel_bench_verified"]
