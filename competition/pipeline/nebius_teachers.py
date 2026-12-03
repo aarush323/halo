@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -192,9 +193,10 @@ class _FailoverError(RuntimeError):
 class NebiusClient(TeacherClient):
     service = "nebius"
 
-    def __init__(self, api_key: str, model: str, **kwargs: Any) -> None:
+    def __init__(self, api_key: str, model: str, *, pricing: dict | None = None, **kwargs: Any) -> None:
         prices = NEBIUS_PRICES_USD_PER_MTOK.get(model, (0.50, 1.80))
         super().__init__(api_key, model, prices=prices, **kwargs)
+        self.pricing = pricing
 
     def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
@@ -203,7 +205,20 @@ class NebiusClient(TeacherClient):
             if response.status_code in RETRYABLE_STATUS:
                 raise _ApiError(response.status_code, response.text)
             raise _ApiError(response.status_code, response.text)
-        return self._finish(response.json(), payload)
+        result = self._finish(response.json(), payload)
+        if self.pricing is not None:
+            usage = result["usage"]
+            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+            prompt = Decimal(self.pricing["prompt"])
+            cached_price = Decimal(self.pricing.get("input_cache_read") or self.pricing["prompt"])
+            cost = (
+                (usage["prompt_tokens"] - cached) * prompt
+                + cached * cached_price
+                + usage["completion_tokens"] * Decimal(self.pricing["completion"])
+                + Decimal(self.pricing.get("request", "0"))
+            )
+            result.update(usd_est=float(cost), token_cost_usd=str(cost), pricing=self.pricing)
+        return result
 
 
 class OpenRouterClient(TeacherClient):
@@ -333,9 +348,11 @@ def _generate_one(client: TeacherClient, prompt: str, *, tag: str, task_key: str
         "text": result["text"],
         "code": extract_python_code_block(result["text"]),
         "usage": result["usage"],
-        "usd_est": round(result["usd_est"], 6),
+        "usd_est": result["usd_est"] if "token_cost_usd" in result else round(result["usd_est"], 6),
         "extra": extra or {},
     }
+    if "token_cost_usd" in result:
+        row.update(token_cost_usd=result["token_cost_usd"], pricing=result["pricing"])
     append_jsonl(out_path, row)
     return row
 
@@ -418,7 +435,14 @@ def cmd_bakeoff(args: argparse.Namespace) -> None:
             params = {"temperature": args.temperature, "max_tokens": args.max_tokens}
             jobs.append((task, tag, prompt, params))
     guard = CostGuard(args.max_usd)
-    clients = {m: make_nebius_client(env, m) for m in NEBIUS_TEACHERS}
+    token = env["NEBIUS_API_KEY"]
+    catalog = requests.get(
+        NEBIUS_URL.rsplit("/chat/", 1)[0] + "/models",
+        params={"verbose": "true"}, headers={"Authorization": f"Bearer {token}"}, timeout=30,
+    )
+    catalog.raise_for_status()
+    prices = {m["id"]: m["pricing"] for m in catalog.json()["data"] if m["id"] in NEBIUS_TEACHERS}
+    clients = {m: NebiusClient(token, m, pricing=prices[m]) for m in NEBIUS_TEACHERS}
     logger.info("bakeoff: %d (task, teacher) calls to make", len(jobs))
 
     def worker(job):
@@ -430,6 +454,8 @@ def cmd_bakeoff(args: argparse.Namespace) -> None:
     rows = run_pool(jobs, worker, threads=args.threads)
     logger.info("written=%d output=%s usd_est_total=%.4f",
                 len(rows), out_path, guard.total_usd)
+    if len(rows) != len(jobs):
+        raise RuntimeError(f"Bake-off generated {len(rows)} of {len(jobs)} outstanding candidates")
 
 
 def _parse_teacher_spec(spec: str) -> dict[str, int]:

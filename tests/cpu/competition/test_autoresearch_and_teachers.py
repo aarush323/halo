@@ -942,6 +942,16 @@ def test_the_cost_estimate_falls_back_to_the_payload_size(teacher_http):
     assert result["usd_est"] == pytest.approx(1000 / 1e6 * 0.2 + 250 / 1e6 * 0.8)
 
 
+def test_bakeoff_prices_cached_prompt_and_output_tokens_at_catalog_rates(teacher_http):
+    pricing = {"prompt": "0.0000014", "input_cache_read": "0.00000026", "completion": "0.0000044"}
+    usage = {"prompt_tokens": 1500, "prompt_tokens_details": {"cached_tokens": 1000}, "completion_tokens": 800}
+    teacher_http.scripted.append(_completion(usage=usage))
+    client = nt.NebiusClient("k", "zai-org/GLM-5.4", pricing=pricing)
+    result = client.chat([{"role": "user", "content": "p"}])
+    assert result["token_cost_usd"] == "0.00448000"
+    assert result["usd_est"] == 0.00448
+
+
 def test_a_nebius_chat_retries_a_transient_status(teacher_http):
     teacher_http.scripted.extend([_StubResponse(503, text="busy"), _completion()])
     client = nt.NebiusClient("k", "openai/gpt-oss-120b", backoff=1.0)
