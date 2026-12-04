@@ -113,6 +113,10 @@ _CODE_KEYS = ("ref_code", "reference_code", "code", "model_py", "model_code", "s
 # cost guard
 
 
+class BudgetExhausted(Exception):
+    """The next request could exceed the estimated spending limit."""
+
+
 class CostGuard:
     """Thread-safe cumulative USD estimate guard shared by all calls."""
 
@@ -120,7 +124,30 @@ class CostGuard:
         self.max_usd = max_usd
         self.total_usd = 0.0
         self.total_calls = 0
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._reserved = Decimal(0)
+        self._unconfirmed = 0.0
+
+    def reserve(self, amount: float) -> None:
+        """Wait for in-flight requests to settle, or refuse an unaffordable call."""
+        with self._lock:
+            while self.max_usd is not None:
+                if self.total_usd + self._unconfirmed + amount > self.max_usd:
+                    raise BudgetExhausted
+                if self.total_usd + self._unconfirmed + float(self._reserved) + amount <= self.max_usd:
+                    break
+                self._lock.wait()
+            self._reserved += Decimal(str(amount))
+
+    def settle(self, reservation: float, cost: float | None) -> None:
+        """Keep a conservative allowance for requests whose usage is unknown."""
+        with self._lock:
+            self._reserved -= Decimal(str(reservation))
+            if cost is None:
+                self._unconfirmed += reservation
+            else:
+                self.add(cost)
+            self._lock.notify_all()
 
     def add(self, usd: float) -> bool:
         """Record spend; return False when the budget is now exhausted."""
@@ -152,18 +179,33 @@ class TeacherClient:
         self.backoff = backoff
         self.prices = prices
 
-    def chat(self, messages: list[dict[str, str]], **params: Any) -> dict[str, Any]:
-        """Return {"text", "usage", "usd_est"} for one completion, with retries."""
+    def chat(self, messages: list[dict[str, str]], *, budget: CostGuard | None = None, **params: Any) -> dict[str, Any]:
+        """Return text, usage and estimated cost for one completion, with retries."""
         payload: dict[str, Any] = {"model": self.model, "messages": messages, **params}
+        reservation = 0.0
+        if budget is not None:
+            # Byte length bounds text tokens. Allow room for the teacher's chat template.
+            prompt_bound = sum(len(m["content"].encode()) + 128 for m in messages) + 128
+            reservation = (prompt_bound * self.prices[0] + params["max_tokens"] * self.prices[1]) / 1e6
         last_error: Exception | None = None
         for attempt in range(self.attempts):
+            if budget is not None:
+                budget.reserve(reservation)
+            cost = None
             try:
-                return self._request(payload)
+                result = self._request(payload)
+                cost = result["usd_est"]
+                return result
             except _FailoverError:
                 raise
             except (requests.ConnectionError, requests.Timeout, _ApiError) as exc:
                 last_error = exc
-                time.sleep(min(self.backoff * 2**attempt, 60))
+                if isinstance(exc, _ApiError) and 400 <= exc.status < 500:
+                    cost = 0.0
+            finally:
+                if budget is not None:
+                    budget.settle(reservation, cost)
+            time.sleep(min(self.backoff * 2**attempt, 60))
         raise RuntimeError(f"{self.service}/{self.model} failed after {self.attempts} attempts: {last_error}")
 
     def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -332,17 +374,23 @@ def task_id(task: dict[str, Any], index: int) -> str:
 def run_pool(jobs: list[tuple[Any, ...]], worker, *, threads: int) -> list[dict[str, Any]]:
     """Run (task, tag, prompt, params) jobs concurrently; return non-None results."""
     results: list[dict[str, Any]] = []
+    unaffordable = 0
     with ThreadPoolExecutor(max_workers=threads) as pool:
         futures = {pool.submit(worker, job): job for job in jobs}
         for future in as_completed(futures):
             job = futures[future]
             try:
                 row = future.result()
+            except BudgetExhausted:
+                unaffordable += 1
+                continue
             except Exception as exc:  # keep the batch alive on per-call failure
                 logger.warning("job %s failed: %s", job[1] if len(job) > 1 else job, exc)
                 continue
             if row:
                 results.append(row)
+    if unaffordable:
+        logger.warning("Budget limit prevented %d completions", unaffordable)
     return results
 
 
@@ -587,9 +635,8 @@ def cmd_repair(args: argparse.Namespace) -> None:
         turn1 = row.get("turn1_prompt") or row.get("prompt") or row.get("user_prompt") or ""
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
-            temperature=args.temperature, max_tokens=args.max_tokens,
+            temperature=args.temperature, max_tokens=args.max_tokens, budget=guard,
         )
-        guard.add(result["usd_est"])
         fixed_code = extract_python_code_block(result["text"])
         record = {
             "candidate_id": cid,
@@ -652,9 +699,8 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
         model = models[zlib.crc32(key.encode()) % len(models)]
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
-            temperature=args.temperature, max_tokens=args.max_tokens,
+            temperature=args.temperature, max_tokens=args.max_tokens, budget=guard,
         )
-        guard.add(result["usd_est"])
         k3_raw = extract_python_code_block(result["text"])
         k3 = sanitize_sft_answer(k3_raw)
         record = {

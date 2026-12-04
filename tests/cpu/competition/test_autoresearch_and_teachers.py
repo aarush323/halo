@@ -849,6 +849,43 @@ def test_the_cost_guard_accumulates_spend_and_trips_at_the_ceiling():
     assert guard.total_calls == 3
 
 
+def test_nebius_refuses_requests_above_the_remaining_budget(teacher_http):
+    client = nt.NebiusClient("k", "openai/gpt-oss-120b")
+    with pytest.raises(nt.BudgetExhausted):
+        client.chat([{"role": "user", "content": "hi"}], max_tokens=128, budget=nt.CostGuard(0))
+    assert not teacher_http.calls
+
+
+def test_budget_waiters_recheck_cost_after_a_concurrent_request_finishes(monkeypatch):
+    guard = nt.CostGuard(1.0)
+    guard.reserve(0.8)
+    refused = threading.Event()
+    waiting = threading.Event()
+    wait = guard._lock.wait
+
+    def mark_wait():
+        waiting.set()
+        return wait()
+
+    monkeypatch.setattr(guard._lock, "wait", mark_wait)
+
+    def wait_for_budget():
+        with pytest.raises(nt.BudgetExhausted):
+            guard.reserve(0.6)
+        refused.set()
+
+    thread = threading.Thread(target=wait_for_budget, daemon=True)
+    thread.start()
+    assert waiting.wait(timeout=3)
+    guard.settle(0.8, 0.5)
+    thread.join(timeout=3)
+    assert refused.is_set()
+    guard.reserve(0.5)
+    guard.settle(0.5, None)
+    with pytest.raises(nt.BudgetExhausted):
+        guard.reserve(0.01)
+
+
 def test_an_uncapped_guard_never_reports_over_budget():
     guard = nt.CostGuard(None)
     for _ in range(5):
