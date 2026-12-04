@@ -6,12 +6,14 @@ the 4-domain general scorers and the adapter load order (finalize before PEFT wr
 import json
 import math
 import sys
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from competition import eval_kernels
+from competition import eval_general, eval_kernels
+from competition.data.op_graph_generator import DEV_FAMILIES, build_problem
 from competition.eval_general import (
     _load_model_and_tokenizer,
     extract_mcq_letter,
@@ -199,13 +201,55 @@ def test_verified_suite_requires_the_full_197_id_range(tmp_path):
         load_problems(tmp_path / "checkout")
 
 
-def test_extract_selects_the_final_channel_single_block_or_plain_text():
-    assert _extract("plain answer with no fences at all") == "plain answer with no fences at all"
-    assert _extract("before\n```python\ncode_a()\n```") == "code_a()"
-    assert _extract("<|channel>thought\nhidden reasoning<channel|>```python\ncode_b()\n```") == "code_b()"
-    assert _extract("<|channel>thought\nnever closed") == ""
-    assert _extract("```python\nfirst\n```\n```python\nsecond\n```") == ""
-    assert _extract("stray fence ``` here") == ""
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("plain answer", ("plain answer", "ok")),
+    ("before\n```python\ncode_a()\n```", ("code_a()", "ok")),
+    ("<|channel>thought\nhidden<channel|>```python\ncode_b()\n```", ("code_b()", "ok")),
+    ("<|channel>thought\nnever closed", ("", "unclosed_thought")),
+    ("<channel|>text<|channel>thought\nunfinished", ("", "unclosed_thought")),
+    ("```python\nfirst\n```\n```python\nsecond\n```", ("", "multiple_fences")),
+    ("stray fence ``` here", ("", "unclosed_fence")),
+    ("<eos>", ("", "empty")),
+])
+def test_extract_selects_the_final_channel_single_block_or_plain_text(raw, expected):
+    assert _extract(raw) == expected
+
+
+def test_dev_prompt_matches_training_wrapper_and_preserves_stripped_sources(tmp_path):
+    family = next(f for f in DEV_FAMILIES if f.family_id == "dmb_conv_bn_silu_cat_res")
+    row = build_problem(family, 0, "dev")
+    path = tmp_path / "dev.jsonl"
+    path.write_text(json.dumps(row))
+    task, = load_problems(path)
+    prompt = eval_kernels._prompt(task, "cuda")
+    assert prompt == eval_kernels.build_direct_cuda_prompt(row["reference_code"])
+    assert prompt.count("REFERENCE ARCHITECTURE (model.py)") == prompt.count("OUTPUT CONTRACT (exact") == 1
+    task["prompt_source"] = "class Model: pass"
+    assert eval_kernels._prompt(task, "cuda") == eval_kernels.build_direct_cuda_prompt(task["prompt_source"])
+
+
+def test_mixed_length_sentinel_completions_stop_before_padding():
+    tokens = {1: "B", 2: "<turn|>", 3: "<pad>", 4: " ", 5: "<end_of_turn>"}
+    rows = [[1, 2, 3, 3], [4, 4, 1, 5]]
+    raw = ["".join(tokens[i] for i in eval_general.through_first_stop(ids, [2, 5])) for ids in rows]
+    assert raw == ["B<turn|>", "  B<end_of_turn>"]
+    assert score_knowledge_item("B<turn|><pad><pad>", {"answer_letter": "B"})["correct"]
+    assert all(score_knowledge_item(answer, {"answer_letter": "B"})["correct"] for answer in raw)
+
+
+def test_tool_parser_rejects_stray_markers_and_discards_unfinished_thoughts():
+    call = "<|tool_call>call:weather{}<tool_call|>"
+    assert parse_gemma4_tool_calls(call + "<|tool_call>") == ([], False)
+    assert parse_gemma4_tool_calls("<|channel>thought\n" + call) == ([], True)
+
+
+@pytest.mark.parametrize("other_ids", [["a", "a"], ["a", "c"], ["b"]])
+def test_sentinel_pairing_requires_identical_unique_ids(other_ids):
+    def report(ids):
+        return {"per_item": [{"sentinel_id": item} for item in ids]}
+    for before, after in [(other_ids, ["a", "b"]), (["a", "b"], other_ids)]:
+        with pytest.raises(ValueError, match="unique sentinel_id"):
+            eval_general.compute_paired_diff(report(before), report(after))
 
 
 def _row(compiled, correct, speedup=0.0, error=None):
@@ -475,7 +519,8 @@ def _stub_kernel_eval(monkeypatch, verify, seen=None):
         for task in tasks:
             if seen is not None:
                 seen.append(task["task_id"])
-            yield task, f"candidate for {task['task_id']}"
+            code = f"candidate for {task['task_id']}"
+            yield task, {"candidate_code": code, "raw_completion": code}
 
     monkeypatch.setattr(eval_kernels, "_generate_stream", fake_generate)
     monkeypatch.setattr(eval_kernels, "verify_and_time_candidate", verify)
@@ -484,6 +529,88 @@ def _stub_kernel_eval(monkeypatch, verify, seen=None):
 def _run_eval_kernels(monkeypatch, argv):
     monkeypatch.setattr(sys, "argv", ["eval_kernels.py", *argv])
     return eval_kernels.main()
+
+
+def test_generation_checkpoints_batched_diagnostics_and_releases_before_verification(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    problems = _kernel_problems(tmp_path, 2)
+    output = tmp_path / "eval.json"
+    resources = []
+
+    class Batch(dict):
+        def to(self, device):
+            return self
+
+    class Tokenizer:
+        eos_token_id = 2
+        unk_token_id = 99
+        pad_token_id = 0
+
+        def convert_tokens_to_ids(self, token):
+            return self.unk_token_id
+
+        def apply_chat_template(self, chats, **kwargs):
+            assert len(chats) == 2 and kwargs["padding"]
+            return Batch(input_ids=torch.tensor([[0, 3], [3, 4]]), attention_mask=torch.tensor([[0, 1], [1, 1]]))
+
+        def decode(self, ids, **kwargs):
+            assert not kwargs["skip_special_tokens"]
+            return "".join({2: "<eos>", 5: "code", 6: "<|channel>thought"}[i] for i in ids)
+
+    class Model:
+        def get_input_embeddings(self):
+            return SimpleNamespace(weight=torch.tensor([0]))
+
+        def generate(self, input_ids, attention_mask, **kwargs):
+            assert attention_mask.tolist() == [[0, 1], [1, 1]]
+            return torch.cat((input_ids, torch.tensor([[5, 2, 0], [6, 5, 5]])), dim=1)
+
+    def load(*args):
+        model, tokenizer = Model(), Tokenizer()
+        resources.extend([weakref.ref(model), weakref.ref(tokenizer)])
+        return model, tokenizer
+
+    def verify(reference, code, **kwargs):
+        assert all(ref() is None for ref in resources)
+        assert len(eval_kernels._load_checkpoint(eval_kernels.checkpoint_path(output))) == 2
+        return dict(_kernel_verdict(), compiled=bool(code), correct=bool(code))
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setattr(eval_kernels, "_load_model_and_tokenizer", load)
+    monkeypatch.setattr(eval_kernels, "verify_and_time_candidate", verify)
+    argv = ["--problems", str(problems), "--seed", "4", "--output", str(output), "--batch-size", "2", "--max-new-tokens", "3"]
+    assert _run_eval_kernels(monkeypatch, argv) == 0
+    rows = json.loads(output.read_text())["tasks"]
+    assert [r["raw_completion"] for r in rows] == ["code<eos>", "<|channel>thoughtcodecode"]
+    assert [r["candidate_code"] for r in rows] == ["code", ""]
+    assert [r["extract_status"] for r in rows] == ["ok", "unclosed_thought"]
+    assert [r["prompt_tokens"] for r in rows] == [1, 2]
+    assert [r["generated_tokens"] for r in rows] == [2, 3]
+    assert [r["last_token_id"] for r in rows] == [2, 5]
+    assert [r["hit_max_new_tokens"] for r in rows] == [False, True]
+    assert all(r["gen_elapsed_s"] >= 0 and len(r["prompt_sha256"]) == 64 for r in rows)
+
+
+def test_per_task_sampling_survives_batch_reordering_and_resume():
+    torch = pytest.importorskip("torch")
+
+    class Model:
+        def _sample(self, ids, logits_processor, generation_config):
+            assert not generation_config.do_sample
+            scores = torch.zeros(len(ids), 100)
+            scores[:, 90:] = -torch.inf
+            return torch.stack([logits_processor[-1](ids, scores).argmax(1) for _ in range(12)], dim=1).tolist()
+
+    def sample(keys, seed):
+        decode = eval_kernels._task_sampling(seed, [{"task_id": key} for key in keys])
+        return decode(Model(), torch.zeros(len(keys), 1), [], SimpleNamespace(do_sample=True))
+
+    first, second = sample(["a", "b"], 42)
+    assert sample(["b", "a"], 42) == [second, first]
+    assert sample(["a"], 42) == [first]
+    assert first != second and sample(["a"], 43) != [first]
+    assert max(first + second) < 90
 
 
 def test_kernel_eval_checkpoints_every_finished_problem(tmp_path, monkeypatch):
@@ -502,32 +629,48 @@ def test_kernel_eval_checkpoints_every_finished_problem(tmp_path, monkeypatch):
         _run_eval_kernels(monkeypatch, ["--problems", str(problems), "--seed", "42", "--output", str(output)])
     checkpoint = eval_kernels.checkpoint_path(output)
     kept = [json.loads(line) for line in checkpoint.read_text(encoding="utf-8").splitlines()]
-    assert [row["task_id"] for row in kept] == ["dev/0"]
-    assert kept[0]["compiled"] is True
+    assert [row["task_id"] for row in kept] == ["dev/0", "dev/1", "dev/0"]
+    assert kept[1]["raw_completion"] == "candidate for dev/1"
+    assert kept[-1]["compiled"] is True
     assert not output.exists()
 
 
-def test_kernel_eval_resume_keeps_finished_rows_and_ignores_a_torn_line(tmp_path, monkeypatch):
-    problems = _kernel_problems(tmp_path, 3)
-    output = tmp_path / "eval_kernels_r01.json"
-    checkpoint = eval_kernels.checkpoint_path(output)
-    finished = {"task_id": "dev/1", "candidate_code": "kept from the interrupted run", **_kernel_verdict()}
-    checkpoint.write_text(
-        json.dumps(finished) + "\n" + '{"task_id": "dev/2", "compiled": tr', encoding="utf-8"
-    )
-    seen = []
-    _stub_kernel_eval(monkeypatch, lambda reference, code, **kwargs: _kernel_verdict(), seen)
+@pytest.mark.parametrize(("resume", "changed", "regenerated"), [
+    (True, [], []), (False, [], ["dev/0", "dev/1"]), (True, ["--seed", "99"], ["dev/0", "dev/1"]),
+    (True, ["--model", "other"], ["dev/0", "dev/1"]), (True, ["--dialect", "triton"], ["dev/0", "dev/1"]),
+    (True, ["--enable-thinking", "true"], ["dev/0", "dev/1"]),
+    (True, ["--max-new-tokens", "8"], ["dev/0", "dev/1"]), (True, ["prompt"], ["dev/1"]),
+])
+def test_kernel_eval_resumes_only_matching_evidence(tmp_path, monkeypatch, resume, changed, regenerated):
+    problems = _kernel_problems(tmp_path, 2)
+    output = tmp_path / "eval.json"
+    argv = ["--problems", str(problems), "--seed", "7", "--output", str(output)]
 
-    assert _run_eval_kernels(
-        monkeypatch, ["--problems", str(problems), "--seed", "7", "--output", str(output)]
-    ) == 0
-    assert seen == ["dev/0", "dev/2"]
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert [row["task_id"] for row in report["tasks"]] == ["dev/0", "dev/1", "dev/2"]
-    assert report["tasks"][1]["candidate_code"] == "kept from the interrupted run"
-    assert report["metrics"]["tasks"] == 3
-    assert "resume" not in report["settings"]
-    assert not checkpoint.exists()
+    def interrupted(reference, code, **kwargs):
+        if reference == "reference 1":
+            raise RuntimeError("interrupted")
+        return _kernel_verdict()
+
+    _stub_kernel_eval(monkeypatch, interrupted)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        _run_eval_kernels(monkeypatch, argv)
+    with eval_kernels.checkpoint_path(output).open("a") as stream:
+        stream.write('{"task_id":')
+    if changed == ["prompt"]:
+        problems.write_text(problems.read_text().replace("prompt 1", "modified 1"))
+        changed = []
+    seen, verified = [], []
+    def verify(reference, code, **kwargs):
+        verified.append(code)
+        return _kernel_verdict()
+
+    _stub_kernel_eval(monkeypatch, verify, seen)
+    assert _run_eval_kernels(monkeypatch, argv + (["--resume"] if resume else []) + changed) == 0
+    assert seen == regenerated
+    assert verified == ["candidate for " + key for key in sorted(set(regenerated) | {"dev/1"})]
+    report = json.loads(output.read_text())
+    assert [row["task_id"] for row in report["tasks"]] == ["dev/0", "dev/1"]
+    assert not eval_kernels.checkpoint_path(output).exists()
 
 
 def test_kernel_eval_resume_flag_without_a_checkpoint_runs_every_problem(tmp_path, monkeypatch):

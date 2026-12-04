@@ -25,7 +25,7 @@ DEFAULT_SENTINELS_PATH = _REPO_ROOT / "data_cache" / "general_sentinels" / "sent
 DEFAULT_OUTPUT_PATH = Path("/tmp/general_eval.json")
 DOMAINS: tuple[str, ...] = ("if", "knowledge", "math", "tool")
 
-_THOUGHT_BLOCK_RE = re.compile(r"<\|channel>thought\n.*?<channel\|>", re.DOTALL)
+_THOUGHT_BLOCK_RE = re.compile(r"<\|channel>thought.*?(?:<channel\|>|\Z)", re.DOTALL)
 _GEMMA_TOOL_CALL_RE = re.compile(r"<\|tool_call>call:([A-Za-z_][A-Za-z0-9_.\-]*)\{(.*?)\}<tool_call\|>", re.DOTALL)
 _NUMBER_TOKEN_RE = re.compile(r"[-+]?\$?\d[\d,]*(?:\.\d+)?(?:/\d+)?")
 
@@ -38,11 +38,8 @@ _NUMBER_TOKEN_RE = re.compile(r"[-+]?\$?\d[\d,]*(?:\.\d+)?(?:/\d+)?")
 def strip_gemma4_thinking_and_stops(raw_text: str) -> str:
     """Remove Gemma 4 thought channels and trailing turn/stop tokens from decoded output."""
     cleaned = _THOUGHT_BLOCK_RE.sub("", raw_text)
-    if "<|channel>thought" in cleaned and "<channel|>" not in cleaned:
-        # Truncated thought block before answer started.
-        cleaned = cleaned.split("<|channel>thought", 1)[0]
     for stop in ("<turn|>", "<eos>", "<|tool_response>", "<end_of_turn>"):
-        cleaned = cleaned.replace(stop, "")
+        cleaned = cleaned.partition(stop)[0]
     return cleaned.strip()
 
 
@@ -172,9 +169,8 @@ def parse_gemma4_tool_calls(raw_text: str) -> tuple[list[dict[str, Any]], bool]:
     marker appeared in the output but failed to parse cleanly.
     """
     cleaned = _THOUGHT_BLOCK_RE.sub("", raw_text)
-    has_marker = "<|tool_call>" in cleaned
     matches = list(_GEMMA_TOOL_CALL_RE.finditer(cleaned))
-    if has_marker and not matches:
+    if any(cleaned.count(marker) != len(matches) for marker in ("<|tool_call>", "<tool_call|>")):
         return [], False
     calls: list[dict[str, Any]] = []
     for match in matches:
@@ -665,14 +661,21 @@ def aggregate_results(per_item: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def paired_rows(before, after, key):
+    base = {row[key]: row for row in before}
+    candidate = {row[key]: row for row in after}
+    if len(base) != len(before) or len(candidate) != len(after) or base.keys() != candidate.keys():
+        raise ValueError(f"Paired reports require identical unique {key} values")
+    return base, candidate
+
+
 def compute_paired_diff(
     candidate_report: dict[str, Any],
     baseline_report: dict[str, Any],
 ) -> dict[str, Any]:
     """Compute per-domain accuracy deltas and exact McNemar paired statistics against a baseline."""
-    base_by_id = {row["sentinel_id"]: row for row in baseline_report.get("per_item", [])}
-    cand_by_id = {row["sentinel_id"]: row for row in candidate_report.get("per_item", [])}
-    shared_ids = sorted(set(base_by_id) & set(cand_by_id))
+    base_by_id, cand_by_id = paired_rows(baseline_report["per_item"], candidate_report["per_item"], "sentinel_id")
+    shared_ids = sorted(base_by_id)
 
     per_domain_diff: dict[str, Any] = {}
     total_improved = 0
@@ -789,18 +792,26 @@ def _load_model_and_tokenizer(model_or_adapter: str, template_path: Path) -> tup
     return model, tokenizer
 
 
-def _resolve_stop_token_ids(tokenizer: Any) -> list[int]:
+def resolve_stop_token_ids(tokenizer: Any) -> list[int]:
     stop_ids: list[int] = []
     if tokenizer.eos_token_id is not None:
         if isinstance(tokenizer.eos_token_id, list):
             stop_ids.extend(tokenizer.eos_token_id)
         else:
             stop_ids.append(int(tokenizer.eos_token_id))
-    for tok in ("<turn|>", "<|tool_response>", "<eos>"):
+    for tok in ("<turn|>", "<|tool_response>", "<eos>", "<end_of_turn>"):
         tid = tokenizer.convert_tokens_to_ids(tok)
         if isinstance(tid, int) and tid >= 0 and tid != tokenizer.unk_token_id and tid not in stop_ids:
             stop_ids.append(tid)
     return stop_ids
+
+
+def through_first_stop(ids, stop_ids):
+    """Keep the generated stop token and discard padding added for longer peers."""
+    for index, token in enumerate(ids):
+        if token in stop_ids:
+            return ids[: index + 1]
+    return ids
 
 
 def evaluate_model(
@@ -829,7 +840,7 @@ def evaluate_model(
         raise ValueError(f"No sentinel items loaded from {sentinels_path}")
 
     model, tokenizer = _load_model_and_tokenizer(model_or_adapter, template_path)
-    stop_token_ids = _resolve_stop_token_ids(tokenizer)
+    stop_token_ids = resolve_stop_token_ids(tokenizer)
 
     prompts: list[str] = []
     for item in sentinels:
@@ -867,7 +878,7 @@ def evaluate_model(
                 pad_token_id=tokenizer.pad_token_id,
             )
             for row_idx in range(generated.shape[0]):
-                gen_tokens = generated[row_idx, prompt_len:]
+                gen_tokens = through_first_stop(generated[row_idx, prompt_len:].tolist(), stop_token_ids)
                 raw_outputs.append(tokenizer.decode(gen_tokens, skip_special_tokens=False))
 
     per_item: list[dict[str, Any]] = []

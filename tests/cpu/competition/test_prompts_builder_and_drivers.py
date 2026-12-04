@@ -693,6 +693,24 @@ def test_eval_gate_skip_base_think_on_omits_pass_and_scores_against_think_off():
     assert gate["kernels"]["Correct_4dist%"]["paired"]["base_run"] == "base_think_off"
 
 
+def test_wave3b_tag_isolates_outputs_and_forwards_kernel_options():
+    command = wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=0, sentinel_split="report",
+        output_tag="pilot", batch_size=8, max_new_tokens=512, max_tasks=2, skip_base_think_on=True)
+    kernels = [line for line in command.splitlines() if "competition/eval_kernels.py" in line]
+    assert len(kernels) == 2
+    assert all("/wave3b/pilot/" in line and "--max-tasks 2 --batch-size 8 --max-new-tokens 512" in line for line in kernels)
+    assert "sentinels_report.jsonl" in command and "/wave3b/report/" not in command
+    with pytest.raises(ValueError, match="output-tag"):
+        wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=0, output_tag="../outside")
+
+
+@pytest.mark.parametrize("other", [["a", "a"], ["a", "c"], ["a"]])
+def test_wave3b_rejects_unpaired_tasks(other):
+    for a, b in [(other, ["a", "b"]), (["a", "b"], other)]:
+        with pytest.raises(ValueError, match="unique task_id"):
+            wave3b.paired_task_test([{"task_id": t} for t in a], [{"task_id": t} for t in b], bool)
+
+
 def test_wave3b_launch_commands_pin_repo_mount_root():
     cfg_rel = "competition/configs/r01_sft_gemma4_lora.yaml"
     smoke_cmd = wave3b.build_smoke_sft_cmd(cfg_rel)

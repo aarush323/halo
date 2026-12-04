@@ -22,11 +22,11 @@ import yaml
 from huggingface_hub import HfApi
 
 if __package__:
-    from ..eval_general import exact_mcnemar_pvalue
+    from ..eval_general import exact_mcnemar_pvalue, paired_rows
     from ..infra.env_utils import ROOT, RUNS, append_ledger, load_env
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from eval_general import exact_mcnemar_pvalue
+    from eval_general import exact_mcnemar_pvalue, paired_rows
     from infra.env_utils import ROOT, RUNS, append_ledger, load_env
 
 WAVE3B_DIR = RUNS / "wave3b"
@@ -375,7 +375,7 @@ def stage_eval_inputs(
 
 
 def pull_eval_reports(
-    *, bucket: str, token: str, local_dir: Path, sentinel_split: str, skip_base_think_on: bool = False
+    *, bucket: str, token: str, local_dir: Path, output_dir: str, skip_base_think_on: bool = False
 ) -> dict[str, Path]:
     """Download the base, adapter and sentinel reports from the HF bucket."""
     _configure_tls()
@@ -388,7 +388,7 @@ def pull_eval_reports(
     }
     if not skip_base_think_on:
         names = {"kernels_base": "eval_kernels_base.json", **names}
-    downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}/{fname}", local_dir / fname) for fname in names.values()]
+    downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{output_dir}/{fname}", local_dir / fname) for fname in names.values()]
     HfApi(token=token).download_bucket_files(bucket, files=downloads, raise_on_missing_files=True)
     return {key: local_dir / fname for key, fname in names.items()}
 
@@ -407,13 +407,11 @@ _TASK_PASSES = {"Correct_4dist%": _task_correct, "Fast(>1x)%": _task_faster}
 
 def paired_task_test(base_rows: list[dict[str, Any]], r01_rows: list[dict[str, Any]], passes) -> dict[str, Any]:
     """Exact McNemar test over the tasks both runs scored: how many R01 newly passes and newly fails."""
-    base = {row["task_id"]: passes(row) for row in base_rows}
-    r01 = {row["task_id"]: passes(row) for row in r01_rows}
-    shared = base.keys() & r01.keys()
-    improved = sum(r01[t] and not base[t] for t in shared)
-    regressed = sum(base[t] and not r01[t] for t in shared)
+    base, r01 = paired_rows(base_rows, r01_rows, "task_id")
+    improved = sum(passes(r01[t]) and not passes(base[t]) for t in base)
+    regressed = sum(passes(base[t]) and not passes(r01[t]) for t in base)
     p_value = exact_mcnemar_pvalue(improved, regressed)
-    return {"tasks": len(shared), "improved": improved, "regressed": regressed, "mcnemar_p": round(p_value, 6),
+    return {"tasks": len(base), "improved": improved, "regressed": regressed, "mcnemar_p": round(p_value, 6),
             "significant": p_value < 0.05}
 
 
@@ -592,6 +590,14 @@ def build_train_sft_cmd(config_rel: str, adapter_repo: str, output_dir: str = "/
     )
 
 
+def _output_directory(tag, split):
+    if tag is None:
+        return split
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag):
+        raise ValueError("output-tag must be a single alphanumeric-led path component")
+    return tag
+
+
 def build_eval_gate_cmd(
     *,
     base_model: str,
@@ -600,6 +606,9 @@ def build_eval_gate_cmd(
     kernel_enable_thinking: str = "true",
     general_enable_thinking: str = "false",
     sentinel_split: str = "select",
+    output_tag: str | None = None,
+    batch_size: int = 1,
+    max_new_tokens: int = 4096,
     max_tasks: int | None = None,
     max_per_domain: int | None = None,
     skip_base_think_on: bool = False,
@@ -608,10 +617,11 @@ def build_eval_gate_cmd(
     q_base = shlex.quote(base_model)
     q_adapter = shlex.quote(adapter_repo)
     extra_k = f" --max-tasks {max_tasks}" if max_tasks is not None else ""
+    extra_k += f" --batch-size {batch_size} --max-new-tokens {max_new_tokens}"
     extra_g = f" --max-per-domain {max_per_domain}" if max_per_domain is not None else ""
     dev_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/dev.jsonl"
     sent_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/sentinels_{sentinel_split}.jsonl"
-    out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}"
+    out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}/{_output_directory(output_tag, sentinel_split)}"
     kernel_runs = (
         (("base_think_off", q_base, "false"), ("r01", q_adapter, kernel_enable_thinking))
         if skip_base_think_on
@@ -819,13 +829,18 @@ def cmd_train_sft(args: argparse.Namespace) -> int:
 
 def cmd_eval_gate(args: argparse.Namespace) -> int:
     """Stage dev-48 + sentinels, run Base vs R01-sft evals on 1xH200, and enforce the gate."""
-    local_dir = WAVE3B_DIR / args.sentinel_split
+    if min(args.batch_size, args.max_new_tokens) < 1:
+        raise ValueError("batch-size and max-new-tokens must be positive")
+    output_dir = _output_directory(args.output_tag, args.sentinel_split)
+    local_dir = WAVE3B_DIR / output_dir
     state_path = local_dir / "eval_gate.json"
     eval_settings = {
         "base_model": args.base_model, "adapter_repo": args.adapter_repo, "seed": args.seed,
         "kernel_enable_thinking": args.kernel_enable_thinking, "general_enable_thinking": args.general_enable_thinking,
         "max_tasks": args.max_tasks, "max_per_domain": args.max_per_domain, "max_drop_pp": args.max_sentinel_drop_pp,
-        "skip_base_think_on": args.skip_base_think_on,
+        "skip_base_think_on": args.skip_base_think_on, "sentinel_split": args.sentinel_split,
+        "batch_size": args.batch_size, "max_new_tokens": args.max_new_tokens,
+        "dev_sha256": hashlib.sha256(args.dev_problems.read_bytes()).hexdigest(),
     }
     if not args.dry_run:
         cached = _load_completed_state(state_path, force=args.force)
@@ -859,6 +874,7 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         kernel_enable_thinking=args.kernel_enable_thinking,
         general_enable_thinking=args.general_enable_thinking,
         sentinel_split=args.sentinel_split,
+        output_tag=args.output_tag, batch_size=args.batch_size, max_new_tokens=args.max_new_tokens,
         max_tasks=args.max_tasks,
         max_per_domain=args.max_per_domain,
         skip_base_think_on=args.skip_base_think_on,
@@ -909,7 +925,7 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         bucket=active_bucket,
         token=bucket_token,
         local_dir=local_dir,
-        sentinel_split=args.sentinel_split,
+        output_dir=output_dir,
         skip_base_think_on=args.skip_base_think_on,
     )
     gate = evaluate_gate_reports(
@@ -994,6 +1010,9 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--dev-problems", type=Path, default=DEV_KERNELS_PATH)
     gate.add_argument("--sentinels", type=Path, default=SENTINELS_PATH)
     gate.add_argument("--seed", type=int, default=42)
+    gate.add_argument("--output-tag")
+    gate.add_argument("--batch-size", type=int, default=1)
+    gate.add_argument("--max-new-tokens", type=int, default=4096)
     gate.add_argument("--max-tasks", type=int, default=None)
     gate.add_argument("--max-per-domain", type=int, default=None)
     gate.add_argument("--max-sentinel-drop-pp", type=float, default=MAX_SENTINEL_DROP_PP)

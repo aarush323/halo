@@ -13,15 +13,16 @@ import statistics
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 
-from huggingface_hub import HfApi
-
 if __package__:
+    from .eval_general import _load_model_and_tokenizer, resolve_stop_token_ids, through_first_stop
     from .infra.env_utils import http_request_with_retry
     from .prompts.hopper_cuda_prompts import build_direct_cuda_prompt
     from .verifier import verify_and_time_candidate
 else:
+    from eval_general import _load_model_and_tokenizer, resolve_stop_token_ids, through_first_stop
     from infra.env_utils import http_request_with_retry
     from prompts.hopper_cuda_prompts import build_direct_cuda_prompt
     from verifier import verify_and_time_candidate
@@ -163,81 +164,114 @@ def load_problems(location):
     return tasks
 
 
+def _prompt(task, dialect):
+    source = task["prompt_source"]
+    if dialect == "cuda":
+        ref = task["reference_code"].rstrip()
+        if source != ref and f"```python\n{ref}\n```" in source:
+            source = ref
+        return build_direct_cuda_prompt(source)
+    return (
+        "Implement the reference as a Python torch.nn.Module named ModelNew using a @triton.jit "
+        "kernel. Preserve its constructor, parameters, input and output semantics and precision. "
+        "Return one complete Python code block.\n\n" + source
+    )
+
+
 def _extract(text):
-    # Thinking tokens are preserved by decode so code inside the thought channel cannot be selected.
-    if "<|channel>thought" in text and "<channel|>" not in text:
-        return ""
-    text = text.rsplit("<channel|>", 1)[-1].replace("<turn|>", "").replace("<eos>", "").strip()
-    blocks = re.findall(r"^```(?:python|py)?\s*\n(.*?)^\s*```", text, re.M | re.S | re.I)
-    if len(blocks) == 1:
-        return blocks[0].strip()
-    return text if not blocks and "```" not in text else ""
+    text = text.rsplit("<channel|>", 1)[-1]
+    if "<|channel>thought" in text:
+        return "", "unclosed_thought"
+    text = text.strip()
+    for stop in ("<turn|>", "<eos>", "<end_of_turn>", "<|tool_response>"):
+        text = text.removesuffix(stop).rstrip()
+    fences = text.count("```")
+    if fences > 2:
+        return "", "multiple_fences"
+    if fences:
+        block = re.search(r"^```(?:python|py)?[ \t]*\n(.*?)^[ \t]*```[ \t]*$", text, re.M | re.S | re.I)
+        if block is None:
+            return "", "unclosed_fence"
+        text = block[1].strip()
+    return text, "ok" if text else "empty"
+
+
+def _task_sampling(seed, tasks):
+    """Sample each row from its own RNG after Transformers applies its sampling filters."""
+    import torch  # noqa: PLC0415
+
+    seeds = [int.from_bytes(hashlib.sha256(f"{seed}:{t['task_id']}".encode()).digest()[:8], "big") for t in tasks]
+
+    def decode(model, input_ids, logits_processor, generation_config, **kwargs):
+        generators = [torch.Generator(device=input_ids.device).manual_seed(s) for s in seeds]
+
+        def gumbel_scores(input_ids, scores):
+            # Argmax(logit - log(Exp(1))) draws from softmax(logits).
+            noise = torch.empty_like(scores)
+            for row, rng in zip(noise, generators, strict=True):
+                row.exponential_(generator=rng)
+            return scores - noise.log_()
+
+        logits_processor.append(gumbel_scores)
+        generation_config.do_sample = False
+        return model._sample(input_ids, logits_processor=logits_processor, generation_config=generation_config, **kwargs)
+
+    return decode
 
 
 def _generate_stream(args, tasks):
-    """Yield ``(task, completion)`` one problem at a time so the caller can checkpoint each verdict."""
     import torch  # noqa: PLC0415
-    from peft import PeftConfig, PeftModel  # noqa: PLC0415
-    from transformers import AutoModelForImageTextToText, AutoTokenizer, set_seed  # noqa: PLC0415
-
-    from halo.model_loading.finalization import finalize_loaded_model  # noqa: PLC0415
-    from halo.models.attention.backend_setup import patch_sdpa_for_wide_heads  # noqa: PLC0415
 
     if not torch.cuda.is_available():
         raise RuntimeError("Gemma generation requires CUDA in the Halo image")
-    # A token reaches private adapters inside our own jobs; a judge rerun has none and stays anonymous.
-    token = os.environ.get("HF_TOKEN") or False
-    local = Path(args.model)
-    adapter = (
-        (local / "adapter_config.json").is_file()
-        if local.is_dir()
-        else HfApi(token=token).file_exists(args.model, "adapter_config.json")
-    )
-    base = PeftConfig.from_pretrained(args.model, token=token).base_model_name_or_path if adapter else args.model
-    tokenizer = AutoTokenizer.from_pretrained(base, token=token)
-    template = TEMPLATE.read_text()
-    # Gemma 4's global layers run head_dim 512, which only mem-efficient SDPA accepts.
-    patch_sdpa_for_wide_heads()
-    model = AutoModelForImageTextToText.from_pretrained(
-        base, device_map="auto", dtype="auto", attn_implementation="sdpa", token=token
-    )
-    finalize_loaded_model(model, base)
-    if adapter:
-        model = PeftModel.from_pretrained(model, args.model, token=token)
-    model.eval()
-    set_seed(args.seed)
+    model, tokenizer = _load_model_and_tokenizer(args.model, TEMPLATE)
+    stops = resolve_stop_token_ids(tokenizer)
     try:
         with torch.inference_mode():
-            for task in tasks:
-                # The CUDA prompt is the one the training rows were generated with.
-                prompt = (
-                    build_direct_cuda_prompt(task["prompt_source"])
-                    if args.dialect == "cuda"
-                    else "Implement the reference as a Python torch.nn.Module named ModelNew using a @triton.jit "
-                    "kernel. Preserve its constructor, parameters, input and output semantics and precision. "
-                    "Return one complete Python code block.\n\n" + task["prompt_source"]
-                )
+            for offset in range(0, len(tasks), args.batch_size):
+                batch = tasks[offset : offset + args.batch_size]
                 inputs = tokenizer.apply_chat_template(
-                    [{"role": "user", "content": prompt}],
-                    chat_template=template,
-                    tokenize=True,
-                    add_generation_prompt=True,
-                    enable_thinking=args.enable_thinking,
-                    return_dict=True,
-                    return_tensors="pt",
+                    [[{"role": "user", "content": _prompt(task, args.dialect)}] for task in batch],
+                    tokenize=True, padding=True, return_dict=True, return_tensors="pt",
+                    add_generation_prompt=True, enable_thinking=args.enable_thinking,
                 ).to(model.get_input_embeddings().weight.device)
-                output = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=True)
-                completion = tokenizer.decode(output[0, inputs["input_ids"].shape[-1] :], skip_special_tokens=False)
+                start = time.perf_counter()
+                output = model.generate(
+                    **inputs, max_new_tokens=args.max_new_tokens, do_sample=True, eos_token_id=stops,
+                    pad_token_id=tokenizer.pad_token_id, custom_generate=_task_sampling(args.seed, batch),
+                )
+                generated = output[:, inputs["input_ids"].shape[1] :].tolist()
+                elapsed = time.perf_counter() - start
+                lengths = inputs["attention_mask"].sum(dim=1).tolist()
                 del inputs, output
-                yield task, _extract(completion)
+                for task, ids, length in zip(batch, generated, lengths, strict=True):
+                    ids = through_first_stop(ids, stops)
+                    raw = tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+                    code, status = _extract(raw)
+                    yield task, {
+                        "candidate_code": code, "raw_completion": raw, "extract_status": status,
+                        "prompt_tokens": length, "generated_tokens": len(ids), "last_token_id": ids[-1] if ids else None,
+                        "hit_max_new_tokens": len(ids) == args.max_new_tokens and ids[-1] not in stops,
+                        "gen_elapsed_s": elapsed,
+                    }
     finally:
         del model, tokenizer
         gc.collect()
         torch.cuda.empty_cache()
 
 
-def _generate(args, tasks):
-    return [code for _, code in _generate_stream(args, tasks)]
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _fingerprint(args, task, template_hash):
+    return {
+        "model": args.model, "dialect": args.dialect, "enable_thinking": args.enable_thinking,
+        "seed": args.seed, "max_new_tokens": args.max_new_tokens, "batch_size": args.batch_size,
+        "prompt_sha256": _sha(_prompt(task, args.dialect)),
+        "reference_sha256": _sha(task["reference_code"]), "hidden_sha256": _sha(task["hidden_test_spec"] or ""),
+        "template_sha256": template_hash, "timing_mode": args.timing_mode,
+    }
 
 
 def checkpoint_path(output):
@@ -340,40 +374,41 @@ def main():
     parser.add_argument("--enable-thinking", choices=["false", "true"], default="false")
     parser.add_argument("--max-tasks", type=int)
     parser.add_argument("--max-new-tokens", type=int, default=4096)
+    parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     args.enable_thinking = args.enable_thinking == "true"
-    if args.max_new_tokens < 1 or (args.max_tasks is not None and args.max_tasks < 1):
-        parser.error("max-tasks and max-new-tokens must be positive")
+    if args.batch_size < 1 or args.max_new_tokens < 1 or (args.max_tasks is not None and args.max_tasks < 1):
+        parser.error("batch-size, max-tasks and max-new-tokens must be positive")
     available = load_problems(args.problems)
     tasks = available[: args.max_tasks]
     checkpoint = checkpoint_path(args.output)
-    done = _load_checkpoint(checkpoint) if (args.resume or checkpoint.is_file()) else {}
-    rows_by_id = {task["task_id"]: done[task["task_id"]] for task in tasks if task["task_id"] in done}
-    pending = [task for task in tasks if task["task_id"] not in rows_by_id]
-    if rows_by_id:
-        sys.stderr.write(f"Resume: {len(rows_by_id)} finished problems kept from {checkpoint}\n")
-    if pending:
-        _sync_checkpoint(checkpoint, rows_by_id)
-        with checkpoint.open("a", encoding="utf-8") as stream:
-            for task, code in _generate_stream(args, pending):
-                verdict = verify_and_time_candidate(
-                    task["reference_code"],
-                    code,
-                    seed=args.seed,
-                    dialect=args.dialect,
-                    hidden_test_spec=task["hidden_test_spec"],
-                    timing_mode=args.timing_mode,
-                )
+    done = _load_checkpoint(checkpoint) if args.resume else {}
+    template_hash = _sha(TEMPLATE.read_text())
+    fingerprints = {t["task_id"]: _fingerprint(args, t, template_hash) for t in tasks}
+    rows_by_id = {k: row for k, row in done.items() if k in fingerprints and row.get("fingerprint") == fingerprints[k]}
+    pending = [t for t in tasks if t["task_id"] not in rows_by_id]
+    _sync_checkpoint(checkpoint, rows_by_id)
+    with checkpoint.open("a", encoding="utf-8") as stream:
+        if pending:
+            for task, evidence in _generate_stream(args, pending):
+                key = task["task_id"]
+                fp = fingerprints[key]
                 row = {
-                    "task_id": task["task_id"],
-                    "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
-                    "reference_sha256": hashlib.sha256(task["reference_code"].encode()).hexdigest(),
-                    "candidate_code": code,
-                    **verdict,
+                    **evidence, "task_id": key, "fingerprint": fp, "prompt_sha256": fp["prompt_sha256"],
+                    "reference_sha256": fp["reference_sha256"], "candidate_sha256": _sha(evidence["candidate_code"]),
                 }
-                rows_by_id[task["task_id"]] = row
                 _append_checkpoint(stream, row)
+                rows_by_id[key] = row
+        for task in tasks:
+            row = rows_by_id[task["task_id"]]
+            if "compiled" in row:
+                continue
+            row.update(verify_and_time_candidate(
+                task["reference_code"], row["candidate_code"], seed=args.seed, dialect=args.dialect,
+                hidden_test_spec=task["hidden_test_spec"], timing_mode=args.timing_mode,
+            ))
+            _append_checkpoint(stream, row)
     rows = [rows_by_id[task["task_id"]] for task in tasks]
     report = {
         "settings": ({k: v for k, v in vars(args).items() if k != "resume"}
