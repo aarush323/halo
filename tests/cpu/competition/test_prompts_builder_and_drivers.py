@@ -640,6 +640,27 @@ def test_wave3b_launch_commands_pin_repo_mount_root():
     assert "--root /workspace/repo_src" in train_cmd
 
 
+@pytest.mark.parametrize("free_gb, expected", [(800, "/scratch/halo-hf"), (90, None)])
+def test_gpu_jobs_cache_the_hub_on_the_largest_local_disk(tmp_path, free_gb, expected):
+    # The bucket mount drops the cache's snapshot symlinks, so every launch must move HF_HOME off /outputs.
+    for cmd in (wave3b.build_smoke_sft_cmd("c.yaml"), wave3b.build_train_sft_cmd("c.yaml", "o/r"),
+                wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=1)):
+        assert "/outputs/hf" not in cmd
+        assert "\n".join(wave3b.local_hf_home_lines()) in cmd
+    (tmp_path / "df").write_text(
+        "#!/bin/sh\nprintf 'Filesystem 1G-blocks Used Available Capacity Mounted\\n"
+        f"overlay 100 10 40 20%% /\\nnvme 900 100 {free_gb} 11%% /scratch\\n'\n"
+    )
+    (tmp_path / "df").chmod(0o755)
+    script = "set -euo pipefail\n" + "\n".join(wave3b.local_hf_home_lines()) + '\necho "HF_HOME=$HF_HOME"'
+    done = subprocess.run(["bash", "-c", script], env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+                          capture_output=True, text=True)
+    if expected:
+        assert done.returncode == 0 and done.stdout.strip().endswith(f"HF_HOME={expected}")
+    else:
+        assert done.returncode == 1 and "under 120G" in done.stderr
+
+
 def test_train_sft_uploads_the_last_checkpoint_adapter_and_refuses_stale_steps(tmp_path):
     out, bin_dir, calls = tmp_path / "r01-sft", tmp_path / "bin", tmp_path / "calls"
     bin_dir.mkdir()
@@ -649,6 +670,7 @@ def test_train_sft_uploads_the_last_checkpoint_adapter_and_refuses_stale_steps(t
         f"done\necho halo >> {calls}\n"
     )
     (bin_dir / "hf").write_text(f'#!/bin/sh\necho "$@" >> {calls}\n')
+    (bin_dir / "df").write_text("#!/bin/sh\nprintf 'Filesystem 1G Used Avail Cap Mounted\\nnvme 900 1 800 1%% /\\n'\n")
     for stub in bin_dir.iterdir():
         stub.chmod(0o755)
     cmd = wave3b.build_train_sft_cmd("cfg.yaml", "org/repo", output_dir=str(out))

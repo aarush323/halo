@@ -60,6 +60,8 @@ MAX_SENTINEL_DROP_PP = 3.0
 COMPILE_SATURATED_PCT = 95.0
 COMPILE_SATURATED_TOLERANCE_PCT = 1.0
 QUALITY_METRICS: tuple[str, ...] = ("Correct_4dist%", "Fast(>1x)%")
+# The Gemma-4 26B-A4B snapshot is 44.8 GB; the rest covers the datasets cache and a second revision.
+LOCAL_HF_HOME_MIN_FREE_GB = 120
 
 _LOSS_RE = re.compile(r"""(?:['"]loss['"]\s*:\s*|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I)
 _TIMEOUT_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.I)
@@ -481,13 +483,28 @@ def evaluate_gate_reports(
     }
 
 
+def local_hf_home_lines(min_free_gb: int = LOCAL_HF_HOME_MIN_FREE_GB) -> list[str]:
+    """Shell lines exporting ``HF_HOME`` on the largest local disk, refusing one under ``min_free_gb`` free.
+
+    The ``/outputs`` bucket mount keeps no symlinks, so a Hub snapshot cached there loses ``snapshots/`` and only the
+    process that downloaded it can open the files: every other rank finds no snapshot.
+    """
+    return [
+        "df -h",
+        "read -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)",
+        f'if [ "$free" -lt {min_free_gb} ]; then echo "largest local disk $root has ${{free}}G free, '
+        f'under {min_free_gb}G for the Hub cache" >&2; exit 1; fi',
+        'export HF_HOME="${root%/}/halo-hf"',
+    ]
+
+
 def build_smoke_sft_cmd(config_rel: str) -> str:
     """Build the 5-step 2xH200 smoke SFT command."""
     return "\n".join(
         [
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
-            "export HF_HOME=/outputs/hf",
+            *local_hf_home_lines(),
             (
                 f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- "
                 "--max_steps=5 --save_strategy=no --eval_strategy=no "
@@ -509,7 +526,7 @@ def build_train_sft_cmd(config_rel: str, adapter_repo: str, output_dir: str = "/
         [
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
-            "export HF_HOME=/outputs/hf",
+            *local_hf_home_lines(),
             f'if compgen -G {out}"/checkpoint-*" > /dev/null; then '
             f'echo "stale checkpoints in {output_dir}; move them aside before retraining" >&2; exit 1; fi',
             f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- --dataloader_num_workers=2",
@@ -545,7 +562,7 @@ def build_eval_gate_cmd(
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
             'export PYTHONPATH="$PWD"',
-            "export HF_HOME=/outputs/hf",
+            *local_hf_home_lines(),
             f"mkdir -p {out_dir}",
             *[
                 f"python3 competition/eval_kernels.py --model {model} --problems {dev_in} "
