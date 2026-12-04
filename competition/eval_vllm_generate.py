@@ -327,7 +327,9 @@ def sentinel_sampling_kwargs(*, max_new_tokens, stop_token_ids):
 
 
 def build_engine(model, *, max_model_len, gpu_memory_utilization):
-    """Load one vLLM engine: prefix caching on, CUDA graphs left enabled, no enforced eager mode."""
+    """Start a text-only engine with a fresh CPU runtime for the worker."""
+    # The adapter merge runs threaded CPU matmuls. Forking here can strand their locks in EngineCore.
+    os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     from vllm import LLM  # noqa: PLC0415
 
     return LLM(
@@ -335,6 +337,7 @@ def build_engine(model, *, max_model_len, gpu_memory_utilization):
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
         enable_prefix_caching=True,
+        language_model_only=True,
     )
 
 

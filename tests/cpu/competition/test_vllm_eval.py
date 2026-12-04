@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -70,6 +71,7 @@ def test_output_token_budget(mode, option, expected):
 
 
 def test_generate_token_ids_and_per_task_sampling(tmp_path, monkeypatch):
+    monkeypatch.setenv("VLLM_WORKER_MULTIPROC_METHOD", "fork")
     problems, output = tmp_path / "dev.jsonl", tmp_path / "candidates.jsonl"
     tasks = [{"task_id": name, "reference_code": "import torch\n"} for name in ("first", "second")]
     generator.write_jsonl(problems, tasks)
@@ -93,9 +95,12 @@ def test_generate_token_ids_and_per_task_sampling(tmp_path, monkeypatch):
             return "print(1)"
 
     class Engine:
-        def __init__(self, *, model, max_model_len, gpu_memory_utilization, enable_prefix_caching):
+        def __init__(
+            self, *, model, max_model_len, gpu_memory_utilization, enable_prefix_caching, language_model_only
+        ):
             assert model == "resolved"
             assert max_model_len == 24576 and gpu_memory_utilization == 0.9 and enable_prefix_caching
+            assert os.environ["VLLM_WORKER_MULTIPROC_METHOD"] == "spawn" and language_model_only
 
         def get_default_sampling_params(self):
             return SimpleNamespace(top_k=64, top_p=0.95, temperature=1.0)
