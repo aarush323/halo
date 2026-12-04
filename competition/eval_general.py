@@ -741,20 +741,24 @@ def _load_sentinels(path: Path, max_per_domain: int | None) -> list[dict[str, An
     return rows
 
 
+def is_peft_adapter(model_or_adapter: str) -> bool:
+    """A PEFT adapter is a local directory or a Hub repo carrying ``adapter_config.json``."""
+    from huggingface_hub import HfApi  # noqa: PLC0415
+
+    path = Path(model_or_adapter)
+    if path.exists():
+        return (path / "adapter_config.json").is_file()
+    return HfApi(token=os.environ.get("HF_TOKEN") or False).file_exists(model_or_adapter, "adapter_config.json")
+
+
 def _load_model_and_tokenizer(model_or_adapter: str, template_path: Path) -> tuple[Any, Any]:
     import torch  # noqa: PLC0415
-    from huggingface_hub import HfApi  # noqa: PLC0415
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer  # noqa: PLC0415
 
     from halo.model_loading.finalization import finalize_loaded_model  # noqa: PLC0415
 
     token = os.environ.get("HF_TOKEN") or False
-    model_path = Path(model_or_adapter)
-    is_adapter = (
-        (model_path / "adapter_config.json").is_file()
-        if model_path.exists()
-        else HfApi(token=token).file_exists(model_or_adapter, "adapter_config.json")
-    )
+    is_adapter = is_peft_adapter(model_or_adapter)
     base_model_id = model_or_adapter
     if is_adapter:
         from peft import PeftConfig, PeftModel  # noqa: PLC0415
@@ -814,6 +818,84 @@ def through_first_stop(ids, stop_ids):
     return ids
 
 
+def decode_generation(tokenizer: Any, ids, stop_ids) -> str:
+    """Decode one generated row, keeping specials so a thought channel or an unclosed fence stays visible."""
+    return tokenizer.decode(through_first_stop(ids, stop_ids), skip_special_tokens=False)
+
+
+def render_sentinel_prompt(tokenizer: Any, item: dict[str, Any], *, enable_thinking: bool) -> str:
+    """Render one sentinel to text, with its tools when it has them and the checkout's chat template."""
+    tools = item.get("tools")
+    if isinstance(tools, str):
+        tools = json.loads(tools)
+    render_kwargs: dict[str, Any] = {
+        "tokenize": False,
+        "add_generation_prompt": True,
+        "enable_thinking": enable_thinking,
+    }
+    if tools is not None:
+        render_kwargs["tools"] = tools
+    return tokenizer.apply_chat_template(item["messages"], **render_kwargs)
+
+
+def score_sentinels(sentinels: list[dict[str, Any]], raw_outputs: list[str]) -> list[dict[str, Any]]:
+    """Score raw generations against their sentinels, one row per item, with the domain's own grader."""
+    per_item: list[dict[str, Any]] = []
+    for item, raw_out in zip(sentinels, raw_outputs, strict=True):
+        dom = item["domain"]
+        ref = item["reference"]
+        if dom == "if":
+            scored = score_if_item(raw_out, ref)
+        elif dom == "knowledge":
+            scored = score_knowledge_item(raw_out, ref)
+        elif dom == "math":
+            scored = score_math_item(raw_out, ref)
+        elif dom == "tool":
+            tools = json.loads(item["tools"]) if isinstance(item.get("tools"), str) else item.get("tools")
+            scored = score_tool_item(raw_out, ref, tools)
+        else:
+            raise ValueError(f"Unknown sentinel domain: {dom!r}")
+        per_item.append(
+            {
+                "sentinel_id": item["sentinel_id"],
+                "domain": dom,
+                "source_dataset": item.get("source_dataset"),
+                **scored,
+                "raw_output": raw_out,
+            }
+        )
+    return per_item
+
+
+def build_report(
+    *,
+    model: str,
+    sentinels_path: Path,
+    template_path: Path,
+    enable_thinking: bool,
+    seed: int,
+    max_new_tokens: int,
+    elapsed_seconds: float,
+    per_item: list[dict[str, Any]],
+    baseline_report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble the report the eval gate reads, from scored items, so every engine writes one schema."""
+    report: dict[str, Any] = {
+        "model": model,
+        "sentinels_path": str(sentinels_path),
+        "chat_template": str(template_path),
+        "enable_thinking": enable_thinking,
+        "seed": seed,
+        "max_new_tokens": max_new_tokens,
+        "elapsed_seconds": round(elapsed_seconds, 2),
+        **aggregate_results(per_item),
+        "per_item": per_item,
+    }
+    if baseline_report is not None:
+        report["baseline_diff"] = compute_paired_diff(report, baseline_report)
+    return report
+
+
 def evaluate_model(
     *,
     model_or_adapter: str,
@@ -842,20 +924,9 @@ def evaluate_model(
     model, tokenizer = _load_model_and_tokenizer(model_or_adapter, template_path)
     stop_token_ids = resolve_stop_token_ids(tokenizer)
 
-    prompts: list[str] = []
-    for item in sentinels:
-        tools = item.get("tools")
-        if isinstance(tools, str):
-            tools = json.loads(tools)
-        render_kwargs: dict[str, Any] = {
-            "tokenize": False,
-            "add_generation_prompt": True,
-            "enable_thinking": enable_thinking,
-        }
-        if tools is not None:
-            render_kwargs["tools"] = tools
-        rendered = tokenizer.apply_chat_template(item["messages"], **render_kwargs)
-        prompts.append(rendered)
+    prompts = [
+        render_sentinel_prompt(tokenizer, item, enable_thinking=enable_thinking) for item in sentinels
+    ]
 
     raw_outputs: list[str] = []
     input_device = next(model.parameters()).device
@@ -878,50 +949,20 @@ def evaluate_model(
                 pad_token_id=tokenizer.pad_token_id,
             )
             for row_idx in range(generated.shape[0]):
-                gen_tokens = through_first_stop(generated[row_idx, prompt_len:].tolist(), stop_token_ids)
-                raw_outputs.append(tokenizer.decode(gen_tokens, skip_special_tokens=False))
+                raw_outputs.append(decode_generation(tokenizer, generated[row_idx, prompt_len:].tolist(), stop_token_ids))
 
-    per_item: list[dict[str, Any]] = []
-    for item, raw_out in zip(sentinels, raw_outputs, strict=True):
-        dom = item["domain"]
-        ref = item["reference"]
-        if dom == "if":
-            scored = score_if_item(raw_out, ref)
-        elif dom == "knowledge":
-            scored = score_knowledge_item(raw_out, ref)
-        elif dom == "math":
-            scored = score_math_item(raw_out, ref)
-        elif dom == "tool":
-            tools = json.loads(item["tools"]) if isinstance(item.get("tools"), str) else item.get("tools")
-            scored = score_tool_item(raw_out, ref, tools)
-        else:
-            raise ValueError(f"Unknown sentinel domain: {dom!r}")
-        per_item.append(
-            {
-                "sentinel_id": item["sentinel_id"],
-                "domain": dom,
-                "source_dataset": item.get("source_dataset"),
-                **scored,
-                "raw_output": raw_out,
-            }
-        )
-
-    summary = aggregate_results(per_item)
-    report: dict[str, Any] = {
-        "model": model_or_adapter,
-        "sentinels_path": str(sentinels_path),
-        "chat_template": str(template_path),
-        "enable_thinking": enable_thinking,
-        "seed": seed,
-        "max_new_tokens": max_new_tokens,
-        "elapsed_seconds": round(time.time() - t0, 2),
-        **summary,
-        "per_item": per_item,
-    }
-    if baseline_json is not None:
-        baseline_report = json.loads(baseline_json.read_text(encoding="utf-8"))
-        report["baseline_diff"] = compute_paired_diff(report, baseline_report)
-    return report
+    per_item = score_sentinels(sentinels, raw_outputs)
+    return build_report(
+        model=model_or_adapter,
+        sentinels_path=sentinels_path,
+        template_path=template_path,
+        enable_thinking=enable_thinking,
+        seed=seed,
+        max_new_tokens=max_new_tokens,
+        elapsed_seconds=time.time() - t0,
+        per_item=per_item,
+        baseline_report=json.loads(baseline_json.read_text(encoding="utf-8")) if baseline_json is not None else None,
+    )
 
 
 def _parse_bool(value: str) -> bool:

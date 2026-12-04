@@ -574,6 +574,17 @@ def test_the_container_always_receive_the_primary_hub_token(job_env):
     assert "cd /workspace" in kwargs["command"][2]
 
 
+def test_tokenizer_parallelism_is_a_public_boolean_setting():
+    assert runner.redact("--enable-thinking false", {"TOKENIZERS_PARALLELISM": "false"}) == "--enable-thinking false"
+
+
+def test_runner_passes_selected_image_to_hf(job_env):
+    image = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
+    result = runner.supervise(_args(image=image))
+    assert result["image"] == image
+    assert job_env["run_job"][0][1]["image"] == image
+
+
 def test_a_failed_run_keeps_its_redacted_log(job_env):
     job_env["settings"]["NEBIUS_API_KEY"] = "nb-super-secret"
     job_env["stages"] = [("ERROR", "nb-super-secret rejected by nvcc", 60.0)]
@@ -742,6 +753,7 @@ def test_a_secret_in_a_hub_exception_never_reaches_the_result(job_env):
         ("torchrun x.py --dataloader_num_workers=4", "torchrun x.py --dataloader_num_workers=0"),
         ("torchrun x.py --dataloader_num_workers 8", "torchrun x.py --dataloader_num_workers=0"),
         ("python train.py", "python train.py --dataloader_num_workers=0"),
+        ("python3 competition/eval_vllm_generate.py", "python3 competition/eval_vllm_generate.py"),
         (
             "torchrun --nproc_per_node=8 sft.py cfg.yaml > /outputs/log.txt 2>&1",
             "torchrun --nproc_per_node=8 sft.py cfg.yaml --dataloader_num_workers=0 > /outputs/log.txt 2>&1",

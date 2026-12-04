@@ -381,10 +381,7 @@ class _Recorder:
 
 def _stub_loader_modules(monkeypatch, recorder, base_id, hub_adapter=False):
     def mod(name):
-        module = sys.modules.get(name)
-        if module is None:
-            module = type(sys)("stub_" + name.replace(".", "_"))
-        return module
+        return type(sys)("stub_" + name.replace(".", "_"))
 
     finalize_mod = mod("halo.model_loading.finalization")
     finalize_mod.finalize_loaded_model = lambda model, model_id: (

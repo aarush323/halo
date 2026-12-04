@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +23,11 @@ import yaml
 from huggingface_hub import HfApi
 
 if __package__:
-    from ..eval_general import exact_mcnemar_pvalue, paired_rows
+    from ..eval_general import compute_paired_diff, exact_mcnemar_pvalue, paired_rows
     from ..infra.env_utils import ROOT, RUNS, append_ledger, load_env
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from eval_general import exact_mcnemar_pvalue, paired_rows
+    from eval_general import compute_paired_diff, exact_mcnemar_pvalue, paired_rows
     from infra.env_utils import ROOT, RUNS, append_ledger, load_env
 
 WAVE3B_DIR = RUNS / "wave3b"
@@ -43,6 +44,21 @@ REPO_MOUNT_SPEC = ".:/workspace/repo_src:ro"
 REPO_MOUNT_DST = "/workspace/repo_src"
 WAVE3B_INPUTS_PREFIX = "wave3b_inputs"
 WAVE3B_OUTPUTS_PREFIX = "wave3b"
+
+# Step A only generates, so it runs in the vLLM image; Step B only verifies, so it stays in the Halo image.
+VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
+VERIFY_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+# One candidates file per kernel pass, with the report Step B writes from it. Base renders thinking on and
+# off from a single engine load; --enable-thinking-list keeps the plain name for the pass listed first.
+VLLM_KERNEL_PASSES: dict[str, tuple[tuple[str, str], ...]] = {
+    "base": (
+        ("candidates_base.jsonl", "eval_kernels_base.json"),
+        ("candidates_base_think_off.jsonl", "eval_kernels_base_think_off.json"),
+    ),
+    "r01": (("candidates_r01.jsonl", "eval_kernels_r01.json"),),
+}
+VLLM_GENERAL_REPORTS: dict[str, str] = {"base": "eval_general_base.json", "r01": "eval_general_r01.json"}
+
 
 HF_BUDGET_TOTAL_USD = 300.0
 HF_RESERVE_FLOOR_USD = 110.0
@@ -106,6 +122,7 @@ def check_hf_budget(
     budget_total: float = HF_BUDGET_TOTAL_USD,
     reserve_floor: float = HF_RESERVE_FLOOR_USD,
     ledger_path: Path = LEDGER_PATH,
+    job_count: int = 1,
 ) -> dict[str, Any]:
     """Verify runs/ledger.jsonl leaves >= $110 reserved even at full timeout cost."""
     spent_usd = 0.0
@@ -121,7 +138,7 @@ def check_hf_budget(
     rate = FLAVOR_HOURLY_USD.get(flavor)
     if rate is None:
         raise ValueError(f"Unknown HF Jobs flavor for budget estimate: {flavor!r}")
-    max_job_usd = round(rate * parse_timeout_hours(timeout), 4)
+    max_job_usd = round(rate * parse_timeout_hours(timeout) * job_count, 4)
     remaining_before = round(budget_total - spent_usd, 4)
     remaining_after_max = round(remaining_before - max_job_usd, 4)
     summary = {
@@ -183,6 +200,7 @@ def run_hf_job(
     mount_local: str = REPO_MOUNT_SPEC,
     dry_run: bool = False,
     failover: bool = True,
+    image: str | None = None,
 ) -> dict[str, Any]:
     """Invoke competition/infra/hf_job_runner.py and return its parsed JSON record."""
     if not dry_run:
@@ -205,6 +223,8 @@ def run_hf_job(
         mount_local,
         "--failover" if failover else "--no-failover",
     ]
+    if image is not None:
+        argv.extend(["--image", image])
     if dry_run:
         argv.append("--dry-run")
     proc = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True)
@@ -348,6 +368,7 @@ def stage_eval_inputs(
     dev_path: Path,
     sentinels_path: Path,
     dry_run: bool,
+    prefix: str = WAVE3B_INPUTS_PREFIX,
 ) -> dict[str, Any]:
     """Stage gitignored data_cache eval files into the private HF bucket."""
     for label, path in (("dev_kernels", dev_path), ("sentinels", sentinels_path)):
@@ -355,8 +376,8 @@ def stage_eval_inputs(
             raise FileNotFoundError(f"Required {label} file missing or empty: {path}")
     splits, hashes = split_sentinels(sentinels_path, write=not dry_run)
     uploads = [
-        (dev_path, f"{WAVE3B_INPUTS_PREFIX}/dev.jsonl"),
-        *((path, f"{WAVE3B_INPUTS_PREFIX}/{path.name}") for path in splits.values()),
+        (dev_path, f"{prefix}/dev.jsonl"),
+        *((path, f"{prefix}/{path.name}") for path in splits.values()),
     ]
     if not dry_run:
         if not token:
@@ -969,6 +990,92 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     return 0 if gate[result] else 2
 
 
+def vllm_job(args, step, arm, output_dir):
+    model = args.base_model if arm == "base" else args.adapter_repo
+    out = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}/{output_dir}"
+    inputs = f"/outputs/{WAVE3B_INPUTS_PREFIX}/{output_dir}"
+    lines = ["set -euo pipefail", f"mkdir -p {out}"]
+    common = ["--model", model, "--seed", str(args.seed)]
+    kernel = ["--max-new-tokens", str(args.max_new_tokens)]
+    if args.max_tasks is not None:
+        kernel.extend(["--max-tasks", str(args.max_tasks)])
+    passes = VLLM_KERNEL_PASSES[arm]
+    manifest = f"{out}/generation_{arm}.sha256"
+    if step == "a":
+        lines.append(f"rm -f {manifest}")
+        lines.extend(local_hf_home_lines())
+        generate = ["python3", "competition/eval_vllm_generate.py", *common]
+        lines.append(shlex.join([
+            *generate, "--mode", "kernels", "--problems", f"{inputs}/dev.jsonl",
+            "--enable-thinking-list", "true,false" if arm == "base" else "true",
+            "--output", f"{out}/{passes[0][0]}", *kernel,
+        ]))
+        general = [
+            *generate, "--mode", "general", "--sentinels", f"{inputs}/sentinels_{args.sentinel_split}.jsonl",
+            "--output", f"{out}/{VLLM_GENERAL_REPORTS[arm]}",
+        ]
+        if args.max_per_domain is not None:
+            general.extend(["--max-per-domain", str(args.max_per_domain)])
+        lines.append(shlex.join(general))
+        artifacts = [f"{out}/{name}" for name, _ in passes] + [f"{out}/{VLLM_GENERAL_REPORTS[arm]}"]
+        lines.append(f"{shlex.join(['sha256sum', *artifacts])} > {manifest}.tmp && mv {manifest}.tmp {manifest}")
+    else:
+        lines.append(f"sha256sum --check {manifest}")
+        for candidates, report in passes:
+            lines.append(shlex.join([
+                "python3", "competition/eval_kernels.py", *common,
+                "--verify-candidates", f"{out}/{candidates}", "--output", f"{out}/{report}",
+                "--enable-thinking", "false" if "think_off" in candidates else "true",
+                "--mode", "final_4dist", "--timing-mode", "hardened", "--resume", *kernel,
+            ]))
+    return {
+        "name": f"wave3b-{output_dir}-{step}-{arm}", "flavor": "h200", "timeout": args.timeout,
+        "image": VLLM_IMAGE if step == "a" else VERIFY_IMAGE,
+        "cmd": "\n".join(lines), "dry_run": args.dry_run, "failover": False,
+    }
+
+
+def cmd_eval_gate_vllm(args):
+    """Run independent arms in parallel, then score their paired reports."""
+    if any(n is not None and n < 1 for n in (args.max_tasks, args.max_new_tokens, args.max_per_domain)):
+        raise ValueError("Generation and task limits must be positive")
+    steps = ("a", "b") if args.step == "all" else (args.step,)
+    arms = ("base", "r01") if args.arm == "all" else (args.arm,)
+    output_dir = _output_directory(args.output_tag, f"vllm-{args.sentinel_split}")
+    token = load_env().get("HF_TOKEN")
+    budget = check_hf_budget("h200", args.timeout, job_count=len(steps) * len(arms))
+    if "a" in steps:
+        stage_eval_inputs(
+            bucket=DEFAULT_BUCKET, token=token, dev_path=args.dev_problems, sentinels_path=args.sentinels,
+            dry_run=args.dry_run, prefix=f"{WAVE3B_INPUTS_PREFIX}/{output_dir}",
+        )
+    jobs = []
+    for step in steps:
+        specs = [vllm_job(args, step, arm, output_dir) for arm in arms]
+        with ThreadPoolExecutor(max_workers=len(arms)) as pool:
+            futures = [pool.submit(run_hf_job, **spec) for spec in specs]
+            for spec, future in zip(specs, futures, strict=True):
+                jobs.append({**future.result(), "cmd": spec["cmd"]})
+    summary = {"status": "dry_run" if args.dry_run else "completed", "jobs": jobs, "budget": budget}
+    if args.dry_run or "b" not in steps or args.arm != "all":
+        sys.stdout.write(json.dumps(summary, indent=2) + "\n")
+        return 0
+    local_dir = WAVE3B_DIR / output_dir
+    paths = pull_eval_reports(bucket=DEFAULT_BUCKET, token=token, local_dir=local_dir, output_dir=output_dir)
+    reports = {key: json.loads(path.read_text()) for key, path in paths.items()}
+    reports["general_r01"]["baseline_diff"] = compute_paired_diff(reports["general_r01"], reports["general_base"])
+    gate = evaluate_gate_reports(
+        reports["kernels_base"], reports["kernels_r01"], reports["general_base"], reports["general_r01"],
+        kernels_base_off=reports["kernels_base_off"],
+    )
+    if args.sentinel_split == "report":
+        gate["verdict"] = "REPORT"
+    summary["gate"] = gate
+    _write_json_atomic(local_dir / "eval_gate_vllm.json", summary)
+    sys.stdout.write(json.dumps(gate, indent=2) + "\n")
+    return 0 if gate["valid" if args.sentinel_split == "report" else "passed"] else 2
+
+
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dry-run", action="store_true", help="Run all local gates and runner dry-run without launching.")
     parser.add_argument("--force", action="store_true", help="Re-run even if a completed state file exists.")
@@ -1027,6 +1134,22 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common_args(gate)
     gate.set_defaults(func=cmd_eval_gate)
 
+    fast = sub.add_parser("eval-gate-vllm", help="Generate and verify Base and R01 in separate H200 jobs.")
+    fast.add_argument("--step", choices=("a", "b", "all"), default="all")
+    fast.add_argument("--arm", choices=("base", "r01", "all"), default="all")
+    fast.add_argument("--base-model", default=BASE_MODEL)
+    fast.add_argument("--adapter-repo", default=DEFAULT_ADAPTER_REPO)
+    fast.add_argument("--dev-problems", type=Path, default=DEV_KERNELS_PATH)
+    fast.add_argument("--sentinels", type=Path, default=SENTINELS_PATH)
+    fast.add_argument("--sentinel-split", choices=("select", "report"), default="select")
+    fast.add_argument("--output-tag")
+    fast.add_argument("--max-new-tokens", type=int, default=16384)
+    fast.add_argument("--max-tasks", type=int)
+    fast.add_argument("--max-per-domain", type=int)
+    fast.add_argument("--seed", type=int, default=42)
+    fast.add_argument("--timeout", default="2h")
+    fast.add_argument("--dry-run", action="store_true")
+    fast.set_defaults(func=cmd_eval_gate_vllm)
     return parser
 
 

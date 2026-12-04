@@ -54,6 +54,8 @@ def classify_error(message):
 
 def redact(message, settings):
     for key, value in settings.items():
+        if key == "TOKENIZERS_PARALLELISM":
+            continue
         if value and re.search(r"TOKEN|SECRET|PASSWORD|API_KEY|ACCESS_KEY", key, re.I):
             message = message.replace(value, "[redacted]")
     return re.sub(r"\bhf_[A-Za-z0-9]{8,}", "[redacted]", message)
@@ -137,7 +139,7 @@ def _retry_with_no_workers(command):
     match = re.search(r"(?:\btorchrun\b|\bhalo\s+launch\b|\bpython[\d.]*\s+[^\s]*train)[^\n;&|<>]*", command)
     if match:
         return command[: match.end()].rstrip() + " " + flag + " " + command[match.end() :]
-    return command.rstrip() + " " + flag
+    return command
 
 
 def _estimate_usd(api, flavor, running_secs):
@@ -159,12 +161,13 @@ def supervise(args):
     if redact(args.cmd, settings) != args.cmd:
         raise ValueError("Use environment variable references in the command for secrets")
     volumes = prepare_volumes(args.mount_local, primary_token, dry_run=args.dry_run)
+    image = getattr(args, "image", IMAGE)
     if args.dry_run:
         return {
             "status": "dry_run",
             "name": args.name,
             "account": PRIMARY,
-            "image": IMAGE,
+            "image": image,
             "flavor": args.flavor,
             "timeout": args.timeout,
             "failover": args.failover,
@@ -180,6 +183,7 @@ def supervise(args):
             "name": args.name,
             "commit": commit,
             "flavor": args.flavor,
+            "image": image,
             "timeout": args.timeout,
             "at": dt.datetime.now(dt.UTC).isoformat(),
         }
@@ -190,7 +194,7 @@ def supervise(args):
         job = None
         try:
             job = api.run_job(
-                image=IMAGE,
+                image=image,
                 command=["bash", "-lc", "cd /workspace && {\n" + command + "\n}"],
                 namespace=account,
                 secrets={"HF_TOKEN": primary_token},
@@ -270,7 +274,10 @@ def supervise(args):
         elif diagnosis in {"transient", "sigbus"} and diagnosis not in retried:
             retried.add(diagnosis)
             if diagnosis == "sigbus":
-                command = _retry_with_no_workers(command)
+                retry_command = _retry_with_no_workers(command)
+                if retry_command == command:
+                    return result
+                command = retry_command
         else:
             return result
 
@@ -282,6 +289,7 @@ def main():
     run.add_argument("--flavor", default="h200")
     run.add_argument("--timeout", default="1h")
     run.add_argument("--cmd", required=True)
+    run.add_argument("--image", default=IMAGE, help="Container image; the Halo image unless a sibling tag is needed.")
     run.add_argument("--mount-local")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--failover", action=argparse.BooleanOptionalAction, default=True)
