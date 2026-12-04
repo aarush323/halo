@@ -667,6 +667,32 @@ def test_eval_gate_defaults_to_six_hours_and_resumes_every_kernel_eval():
     assert all("--resume" not in line for line in command.splitlines() if "eval_general.py" in line)
 
 
+def test_eval_gate_skip_base_think_on_omits_pass_and_scores_against_think_off():
+    args = wave3b.build_parser().parse_args(["eval-gate", "--skip-base-think-on"])
+    assert args.skip_base_think_on is True
+    command = wave3b.build_eval_gate_cmd(
+        base_model="base", adapter_repo="model", seed=7, skip_base_think_on=True
+    )
+    kernel_lines = [line for line in command.splitlines() if "eval_kernels" in line]
+    assert len(kernel_lines) == 2
+    assert all("eval_kernels_base.json" not in line for line in kernel_lines)
+    assert any("eval_kernels_base_think_off.json" in line for line in kernel_lines)
+    assert any("eval_kernels_r01.json" in line for line in kernel_lines)
+    base_off = {
+        "metrics": {"Compile%": 50.0, "Correct_4dist%": 25.0, "Fast(>1x)%": 10.0, "invalid_episodes": 0},
+        "tasks": [{"task_id": "t1", "correct": False, "speedup": 0.0}],
+    }
+    r01 = {
+        "metrics": {"Compile%": 75.0, "Correct_4dist%": 50.0, "Fast(>1x)%": 25.0, "invalid_episodes": 0},
+        "tasks": [{"task_id": "t1", "correct": True, "speedup": 1.2}],
+    }
+    sentinels = {"domains": {d: {"accuracy": 0.8, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
+    gate = wave3b.evaluate_gate_reports(None, r01, sentinels, sentinels, kernels_base_off=base_off)
+    assert gate["passed"] is True
+    assert gate["kernels"]["Correct_4dist%"]["base"] == 25.0
+    assert gate["kernels"]["Correct_4dist%"]["paired"]["base_run"] == "base_think_off"
+
+
 def test_wave3b_launch_commands_pin_repo_mount_root():
     cfg_rel = "competition/configs/r01_sft_gemma4_lora.yaml"
     smoke_cmd = wave3b.build_smoke_sft_cmd(cfg_rel)

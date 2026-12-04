@@ -374,17 +374,20 @@ def stage_eval_inputs(
     }
 
 
-def pull_eval_reports(*, bucket: str, token: str, local_dir: Path, sentinel_split: str) -> dict[str, Path]:
-    """Download both base kernel reports and the adapter and sentinel reports from the HF bucket."""
+def pull_eval_reports(
+    *, bucket: str, token: str, local_dir: Path, sentinel_split: str, skip_base_think_on: bool = False
+) -> dict[str, Path]:
+    """Download the base, adapter and sentinel reports from the HF bucket."""
     _configure_tls()
     local_dir.mkdir(parents=True, exist_ok=True)
     names = {
-        "kernels_base": "eval_kernels_base.json",
         "kernels_base_off": "eval_kernels_base_think_off.json",
         "kernels_r01": "eval_kernels_r01.json",
         "general_base": "eval_general_base.json",
         "general_r01": "eval_general_r01.json",
     }
+    if not skip_base_think_on:
+        names = {"kernels_base": "eval_kernels_base.json", **names}
     downloads = [(f"{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}/{fname}", local_dir / fname) for fname in names.values()]
     HfApi(token=token).download_bucket_files(bucket, files=downloads, raise_on_missing_files=True)
     return {key: local_dir / fname for key, fname in names.items()}
@@ -415,7 +418,7 @@ def paired_task_test(base_rows: list[dict[str, Any]], r01_rows: list[dict[str, A
 
 
 def evaluate_gate_reports(
-    kernels_base: dict[str, Any],
+    kernels_base: dict[str, Any] | None,
     kernels_r01: dict[str, Any],
     general_base: dict[str, Any],
     general_r01: dict[str, Any],
@@ -426,24 +429,33 @@ def evaluate_gate_reports(
     """Compare R01-sft against Base on dev-48 kernels and all 4 general sentinels."""
     failures: list[str] = []
 
-    base_k = kernels_base.get("metrics", {})
+    base_k = kernels_base.get("metrics", {}) if kernels_base is not None else None
     off_k = kernels_base_off["metrics"]
     r01_k = kernels_r01.get("metrics", {})
     kernel_checks: dict[str, Any] = {}
-    for label, metrics in (("base", base_k), ("base_think_off", off_k), ("r01", r01_k)):
+    checked_runs = (
+        (("base", base_k), ("base_think_off", off_k), ("r01", r01_k))
+        if base_k is not None
+        else (("base_think_off", off_k), ("r01", r01_k))
+    )
+    for label, metrics in checked_runs:
         invalid = int(metrics.get("invalid_episodes", 0))
         if invalid > 0:
             failures.append(f"kernels_{label}: invalid_episodes={invalid}")
     valid = not failures
     for metric in KERNEL_GATE_METRICS:
-        b_val = max(float(base_k[metric]), float(off_k[metric]))
+        b_val = max(float(base_k[metric]), float(off_k[metric])) if base_k is not None else float(off_k[metric])
         r_val = float(r01_k[metric])
         delta = round(r_val - b_val, 4)
         beats = r_val > b_val
         kernel_checks[metric] = {"base": b_val, "r01": r_val, "delta": delta, "beats_base": beats}
     for metric in QUALITY_METRICS:
         # Reported, not gated: one sample per task leaves a one-task margin inside the noise.
-        stronger = kernels_base if float(base_k[metric]) >= float(off_k[metric]) else kernels_base_off
+        stronger = (
+            kernels_base
+            if kernels_base is not None and base_k is not None and float(base_k[metric]) >= float(off_k[metric])
+            else kernels_base_off
+        )
         kernel_checks[metric]["paired"] = {
             "base_run": "base" if stronger is kernels_base else "base_think_off",
             **paired_task_test(stronger.get("tasks", []), kernels_r01.get("tasks", []), _TASK_PASSES[metric]),
@@ -590,6 +602,7 @@ def build_eval_gate_cmd(
     sentinel_split: str = "select",
     max_tasks: int | None = None,
     max_per_domain: int | None = None,
+    skip_base_think_on: bool = False,
 ) -> str:
     """Build the 1xH200 cold-load dev-48 kernel eval + sentinel eval command."""
     q_base = shlex.quote(base_model)
@@ -599,6 +612,11 @@ def build_eval_gate_cmd(
     dev_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/dev.jsonl"
     sent_in = f"/outputs/{WAVE3B_INPUTS_PREFIX}/sentinels_{sentinel_split}.jsonl"
     out_dir = f"/outputs/{WAVE3B_OUTPUTS_PREFIX}/{sentinel_split}"
+    kernel_runs = (
+        (("base_think_off", q_base, "false"), ("r01", q_adapter, kernel_enable_thinking))
+        if skip_base_think_on
+        else (("base", q_base, "true"), ("base_think_off", q_base, "false"), ("r01", q_adapter, kernel_enable_thinking))
+    )
     return "\n".join(
         [
             "set -euo pipefail",
@@ -610,8 +628,7 @@ def build_eval_gate_cmd(
                 f"python3 competition/eval_kernels.py --model {model} --problems {dev_in} "
                 f"--seed {seed} --samples 1 --turns 1 --enable-thinking {thinking} --resume "
                 f"--output {out_dir}/eval_kernels_{tag}.json{extra_k}"
-                for tag, model, thinking in (("base", q_base, "true"), ("base_think_off", q_base, "false"),
-                                             ("r01", q_adapter, kernel_enable_thinking))
+                for tag, model, thinking in kernel_runs
             ],
             f"python3 competition/eval_general.py --model {q_base} --sentinels {sent_in} "
             f"--seed {seed} --enable-thinking {general_enable_thinking} --output {out_dir}/eval_general_base.json{extra_g}",
@@ -808,6 +825,7 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         "base_model": args.base_model, "adapter_repo": args.adapter_repo, "seed": args.seed,
         "kernel_enable_thinking": args.kernel_enable_thinking, "general_enable_thinking": args.general_enable_thinking,
         "max_tasks": args.max_tasks, "max_per_domain": args.max_per_domain, "max_drop_pp": args.max_sentinel_drop_pp,
+        "skip_base_think_on": args.skip_base_think_on,
     }
     if not args.dry_run:
         cached = _load_completed_state(state_path, force=args.force)
@@ -843,6 +861,7 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         sentinel_split=args.sentinel_split,
         max_tasks=args.max_tasks,
         max_per_domain=args.max_per_domain,
+        skip_base_think_on=args.skip_base_think_on,
     )
     preflight = run_preflight_gate(
         files_to_verify=[
@@ -886,9 +905,15 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     bucket_token = settings.get("HF_TOKEN_SECONDARY") if active_bucket.startswith("aarush323/") else primary_token
     if not bucket_token:
         raise ValueError(f"Missing HF token for bucket download from {active_bucket}")
-    pulled = pull_eval_reports(bucket=active_bucket, token=bucket_token, local_dir=local_dir, sentinel_split=args.sentinel_split)
+    pulled = pull_eval_reports(
+        bucket=active_bucket,
+        token=bucket_token,
+        local_dir=local_dir,
+        sentinel_split=args.sentinel_split,
+        skip_base_think_on=args.skip_base_think_on,
+    )
     gate = evaluate_gate_reports(
-        json.loads(pulled["kernels_base"].read_text(encoding="utf-8")),
+        json.loads(pulled["kernels_base"].read_text(encoding="utf-8")) if "kernels_base" in pulled else None,
         json.loads(pulled["kernels_r01"].read_text(encoding="utf-8")),
         json.loads(pulled["general_base"].read_text(encoding="utf-8")),
         json.loads(pulled["general_r01"].read_text(encoding="utf-8")),
@@ -972,6 +997,11 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--max-tasks", type=int, default=None)
     gate.add_argument("--max-per-domain", type=int, default=None)
     gate.add_argument("--max-sentinel-drop-pp", type=float, default=MAX_SENTINEL_DROP_PP)
+    gate.add_argument(
+        "--skip-base-think-on",
+        action="store_true",
+        help="Skip the base thinking-on kernel pass and baseline against base thinking-off.",
+    )
     gate.add_argument("--name", default="wave3b-r01-eval-gate")
     gate.add_argument("--flavor", default="h200")
     gate.add_argument("--timeout", default="6h")
