@@ -91,11 +91,11 @@ NEBIUS_TEACHERS: tuple[str, ...] = (
 
 # Cost estimates are only used for the --max-usd guard, not for billing.
 NEBIUS_PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
-    "deepseek-ai/DeepSeek-V4-Pro-0813": (0.60, 2.20),
-    "deepseek-ai/DeepSeek-V4.1-Flash-1017": (0.20, 0.80),
-    "zai-org/GLM-5.4": (0.50, 1.80),
-    "zai-org/GLM-5.3": (0.30, 1.20),
-    "openai/gpt-oss-120b": (0.20, 0.80),
+    "deepseek-ai/DeepSeek-V4-Pro-0813": (1.32, 3.96),
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": (0.30, 1.20),
+    "zai-org/GLM-5.4": (1.40, 4.40),
+    "zai-org/GLM-5.3": (1.40, 4.40),
+    "openai/gpt-oss-120b": (0.15, 0.60),
 }
 OPENROUTER_PRICE_USD_PER_MTOK = (0.15, 0.60)
 
@@ -300,10 +300,15 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 def append_jsonl(path: Path, row: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+    line = json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+    with _WRITE_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(line)
 
 
 def checkpoint_keys(path: Path, key: str) -> set[Any]:
@@ -699,7 +704,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--threads", type=int, default=8)
         p.add_argument("--max-usd", type=float, default=None)
         p.add_argument("--temperature", type=float, default=0.7)
-        p.add_argument("--max-tokens", type=int, default=12288)
+        p.add_argument("--max-tokens", type=int, default=24576)
         p.add_argument("--seed", type=int, default=42)
         if tasks:
             p.add_argument("--tasks", default=str(tasks))

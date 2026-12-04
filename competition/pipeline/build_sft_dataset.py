@@ -711,6 +711,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         logger.warning("competition.data.provenance unavailable; skipping schema validation")
         stats["provenance_validation"] = None
 
+    (out_dir / "stats.json").write_text(json.dumps(stats, indent=2, default=str) + "\n", encoding="utf-8")
     logger.info("sft stats: %s", json.dumps(stats, indent=2, default=str))
 
     if args.push_to_hub:

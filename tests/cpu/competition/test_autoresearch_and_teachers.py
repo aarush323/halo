@@ -918,7 +918,7 @@ def test_every_listed_teacher_has_a_price_and_none_is_a_blocked_provider():
 
 
 def test_a_nebius_client_prices_a_known_model_and_defaults_an_unknown_one():
-    assert nt.NebiusClient("k", "zai-org/GLM-5.3").prices == (0.3, 1.2)
+    assert nt.NebiusClient("k", "zai-org/GLM-5.3").prices == (1.40, 4.40)
     assert nt.NebiusClient("k", "unknown/model").prices == (0.50, 1.80)
 
 
@@ -927,7 +927,7 @@ def test_a_nebius_chat_returns_text_usage_and_a_usd_estimate(teacher_http):
     client = nt.NebiusClient("k", "openai/gpt-oss-120b")
     result = client.chat([{"role": "user", "content": "write a kernel"}], temperature=0.7)
     assert "class ModelNew" in result["text"]
-    assert result["usd_est"] == pytest.approx(0.2 + 0.8)
+    assert result["usd_est"] == pytest.approx(0.15 + 0.60)
     url, kwargs = teacher_http.calls[0]
     assert url == nt.NEBIUS_URL
     assert kwargs["json"]["model"] == "openai/gpt-oss-120b"
@@ -939,7 +939,7 @@ def test_the_cost_estimate_falls_back_to_the_payload_size(teacher_http):
     teacher_http.scripted.append(_completion(text="abcd" * 250, usage={}))
     client = nt.NebiusClient("k", "openai/gpt-oss-120b")
     result = client.chat([{"role": "user", "content": "x" * 3500}])
-    assert result["usd_est"] == pytest.approx(1000 / 1e6 * 0.2 + 250 / 1e6 * 0.8)
+    assert result["usd_est"] == pytest.approx(1000 / 1e6 * 0.15 + 250 / 1e6 * 0.60)
 
 
 def test_bakeoff_prices_cached_prompt_and_output_tokens_at_catalog_rates(teacher_http):
@@ -1195,6 +1195,10 @@ def test_nebius_client_defaults_reasoning_effort_to_low(teacher_http):
     custom_client.chat([{"role": "user", "content": "hi"}])
     payloads = [call["json"] for _, call in teacher_http.calls]
     assert [payload["reasoning_effort"] for payload in payloads] == ["low", "medium"]
+
+
+def test_nebius_cli_defaults_max_tokens_to_24576():
+    assert nt.build_parser().parse_args(["generate"]).max_tokens == 24576
 
 
 if __name__ == "__main__":

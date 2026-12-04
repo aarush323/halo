@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import json
 import logging
 import math
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -175,11 +177,18 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
 
 
 def _update_state(step: str, data: dict[str, Any]) -> None:
-    state = _read_json(STATE_PATH)
-    steps = state.setdefault("steps", {})
-    steps[step] = {**data, "updated_at": _utc_now()}
-    state["updated_at"] = _utc_now()
-    _atomic_write_json(STATE_PATH, state)
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = STATE_PATH.with_suffix(".lock")
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            state = _read_json(STATE_PATH)
+            steps = state.setdefault("steps", {})
+            steps[step] = {**data, "updated_at": _utc_now()}
+            state["updated_at"] = _utc_now()
+            _atomic_write_json(STATE_PATH, state)
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _record_ledger(
@@ -238,17 +247,26 @@ def _ledger_spend() -> dict[str, float]:
     return totals
 
 
-def _check_hf_budget(flavor: str, timeout: str, *, cap_usd: float = HF_JOBS_OVERNIGHT_CAP_USD, dry_run: bool) -> float:
+def _check_hf_budget(
+    flavor: str,
+    timeout: str,
+    *,
+    cap_usd: float = HF_JOBS_OVERNIGHT_CAP_USD,
+    dry_run: bool,
+    num_jobs: int = 1,
+) -> float:
     spent = _ledger_spend()["hf_jobs"]
     rate = FLAVOR_HOURLY_USD.get(flavor, 5.0)
-    est_worst = round(_parse_timeout_hours(timeout) * rate, 2)
+    jobs = max(1, int(num_jobs))
+    est_worst = round(_parse_timeout_hours(timeout) * rate * jobs, 2)
     effective_cap = min(cap_usd, HF_JOBS_OVERNIGHT_CAP_USD)
     LOGGER.info(
-        "HF Jobs budget check: spent=$%.2f, job_upper_est=$%.2f (flavor=%s, timeout=%s), cap=$%.2f",
+        "HF Jobs budget check: spent=$%.2f, job_upper_est=$%.2f (flavor=%s, timeout=%s, num_jobs=%d), cap=$%.2f",
         spent,
         est_worst,
         flavor,
         timeout,
+        jobs,
         effective_cap,
     )
     if spent + est_worst > effective_cap:
@@ -423,15 +441,19 @@ def launch_hf_job(
     dry_run: bool,
     failover: bool = True,
     hf_cap_usd: float = HF_JOBS_OVERNIGHT_CAP_USD,
+    run_gate: bool = True,
 ) -> tuple[dict[str, Any], str]:
     """Run the mandatory Pre-HF-Job Gate, enforce budget, and launch via hf_job_runner.py."""
-    dry_result = run_pre_hf_job_gate(name=name, flavor=flavor, timeout=timeout, cmd=cmd, failover=failover)
-    _check_hf_budget(flavor, timeout, cap_usd=hf_cap_usd, dry_run=dry_run)
-    if dry_run:
-        LOGGER.info("[dry-run] validated HF Job %s; not launching remote container", name)
-        return dry_result, BUCKET
-
-    subprocess.run([sys.executable, "-m", "pytest", "tests/cpu/competition"], cwd=ROOT, check=True)
+    if run_gate:
+        dry_result = run_pre_hf_job_gate(name=name, flavor=flavor, timeout=timeout, cmd=cmd, failover=failover)
+        _check_hf_budget(flavor, timeout, cap_usd=hf_cap_usd, dry_run=dry_run)
+        if dry_run:
+            LOGGER.info("[dry-run] validated HF Job %s; not launching remote container", name)
+            return dry_result, BUCKET
+        subprocess.run([sys.executable, "-m", "pytest", "tests/cpu/competition"], cwd=ROOT, check=True)
+    elif dry_run:
+        LOGGER.info("[dry-run] pre-validated HF Job %s; not launching remote container", name)
+        return {"status": "dry_run", "name": name}, BUCKET
     env = load_env()
     runner_cmd = [
         sys.executable,
@@ -719,12 +741,11 @@ def _run_sharded_h200_verify(
     timing_mode: str,
     dry_run: bool,
     hf_cap_usd: float = HF_JOBS_OVERNIGHT_CAP_USD,
+    parallel_shards: int = 1,
 ) -> tuple[list[dict[str, Any]], float]:
     """Stage verifier input, run sharded batch_verify_h200.py on H200, and merge outputs."""
     container_in = stage_to_bucket(local_input, bucket_input_rel, dry_run=dry_run)
-    all_rows: list[dict[str, Any]] = []
-    total_elapsed_s = 0.0
-
+    specs: list[dict[str, Any]] = []
     for shard_idx in shard_indices:
         remote_out_rel = f"{bucket_output_dir}/verified_shard_{shard_idx}_of_{num_shards}.jsonl"
         container_out = f"/outputs/{remote_out_rel}"
@@ -736,23 +757,84 @@ def _run_sharded_h200_verify(
             f"--timing-mode {shlex.quote(timing_mode)} "
             f"--shard-index {shard_idx} --num-shards {num_shards} --resume"
         )
-        job_name = f"{job_prefix}-s{shard_idx}of{num_shards}" if num_shards > 1 else job_prefix
+        specs.append(
+            {
+                "shard_idx": shard_idx,
+                "job_name": f"{job_prefix}-s{shard_idx}of{num_shards}" if num_shards > 1 else job_prefix,
+                "remote_cmd": remote_cmd,
+                "remote_out_rel": remote_out_rel,
+                "local_shard": local_verified_dir / f"verified_shard_{shard_idx}_of_{num_shards}.jsonl",
+                "local_summary": local_verified_dir / f"verified_shard_{shard_idx}_of_{num_shards}.jsonl.summary.json",
+            }
+        )
+
+    def run_one(spec: dict[str, Any], *, run_gate: bool) -> tuple[list[dict[str, Any]], float]:
         result, actual_bucket = launch_hf_job(
-            name=job_name,
+            name=spec["job_name"],
             flavor=flavor,
             timeout=timeout,
-            cmd=remote_cmd,
+            cmd=spec["remote_cmd"],
             dry_run=dry_run,
             hf_cap_usd=hf_cap_usd,
+            run_gate=run_gate,
         )
-        if isinstance(result.get("running_secs"), (int, float)):
-            total_elapsed_s += float(result["running_secs"])
-        local_shard = local_verified_dir / f"verified_shard_{shard_idx}_of_{num_shards}.jsonl"
-        local_summary = local_verified_dir / f"verified_shard_{shard_idx}_of_{num_shards}.jsonl.summary.json"
-        if pull_from_bucket(remote_out_rel, local_shard, bucket=actual_bucket, dry_run=dry_run):
-            all_rows.extend(_read_jsonl(local_shard))
-        pull_from_bucket(f"{remote_out_rel}.summary.json", local_summary, bucket=actual_bucket, dry_run=dry_run, required=False)
+        elapsed_s = float(result["running_secs"]) if isinstance(result.get("running_secs"), (int, float)) else 0.0
+        rows: list[dict[str, Any]] = []
+        if pull_from_bucket(spec["remote_out_rel"], spec["local_shard"], bucket=actual_bucket, dry_run=dry_run):
+            rows = _read_jsonl(spec["local_shard"])
+        pull_from_bucket(
+            f"{spec['remote_out_rel']}.summary.json",
+            spec["local_summary"],
+            bucket=actual_bucket,
+            dry_run=dry_run,
+            required=False,
+        )
+        return rows, elapsed_s
 
+    all_rows: list[dict[str, Any]] = []
+    total_elapsed_s = 0.0
+    if parallel_shards <= 1 or len(specs) <= 1:
+        for spec in specs:
+            rows, elapsed_s = run_one(spec, run_gate=True)
+            all_rows.extend(rows)
+            total_elapsed_s += elapsed_s
+        return all_rows, total_elapsed_s
+
+    run_pre_hf_job_gate(
+        name=specs[0]["job_name"],
+        flavor=flavor,
+        timeout=timeout,
+        cmd=specs[0]["remote_cmd"],
+    )
+    _check_hf_budget(
+        flavor,
+        timeout,
+        cap_usd=hf_cap_usd,
+        dry_run=dry_run,
+        num_jobs=len(specs),
+    )
+    if dry_run:
+        return [], 0.0
+
+    # Run pytest once before fan-out so parallel workers do not contend on cache files.
+    subprocess.run([sys.executable, "-m", "pytest", "tests/cpu/competition"], cwd=ROOT, check=True)
+    results_by_idx: dict[int, tuple[list[dict[str, Any]], float]] = {}
+    errors: list[tuple[int, Exception]] = []
+    with ThreadPoolExecutor(max_workers=min(parallel_shards, len(specs))) as pool:
+        future_to_idx = {pool.submit(run_one, spec, run_gate=False): spec["shard_idx"] for spec in specs}
+        for future in as_completed(future_to_idx):
+            shard_idx = future_to_idx[future]
+            try:
+                results_by_idx[shard_idx] = future.result()
+            except Exception as exc:
+                errors.append((shard_idx, exc))
+    if errors:
+        detail = "; ".join(f"shard {idx}: {exc}" for idx, exc in sorted(errors, key=lambda item: item[0]))
+        raise RuntimeError(f"Parallel H200 verification failed ({len(errors)}/{len(specs)} shards): {detail}")
+    for spec in specs:
+        rows, elapsed_s = results_by_idx[spec["shard_idx"]]
+        all_rows.extend(rows)
+        total_elapsed_s += elapsed_s
     return all_rows, total_elapsed_s
 
 
@@ -1242,6 +1324,13 @@ def _run_sft_build(args: argparse.Namespace) -> dict[str, Any]:
         dry_run=args.dry_run,
         required=False,
     )
+    pull_from_bucket(
+        f"{BUCKET_OUTPUT_PREFIX}/sft/stats.json",
+        out_dir / "stats.json",
+        bucket=actual_bucket,
+        dry_run=args.dry_run,
+        required=False,
+    )
     return {"mode": args.sft_mode, "flavor": sft_flavor, "job_status": job_res.get("status"), "out_dir": str(out_dir)}
 
 
@@ -1312,6 +1401,7 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             timing_mode="hardened",
             dry_run=args.dry_run,
             hf_cap_usd=args.max_hf_usd,
+            parallel_shards=args.parallel_shards,
         )
         if not args.dry_run:
             enrich_verified_rows(vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_direct.jsonl", kind="direct")
@@ -1372,6 +1462,7 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             timing_mode="hardened",
             dry_run=args.dry_run,
             hf_cap_usd=args.max_hf_usd,
+            parallel_shards=args.parallel_shards,
         )
         if not args.dry_run:
             enrich_verified_rows(vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_repair.jsonl", kind="repair")
@@ -1438,6 +1529,7 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             timing_mode="hardened",
             dry_run=args.dry_run,
             hf_cap_usd=args.max_hf_usd,
+            parallel_shards=args.parallel_shards,
         )
         if not args.dry_run:
             enrich_verified_rows(
@@ -1518,6 +1610,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bk.add_argument("--max-nebius-usd", type=float, default=NEBIUS_BULK_CAP_USD)
     p_bk.add_argument("--max-hf-usd", type=float, default=HF_JOBS_OVERNIGHT_CAP_USD)
     p_bk.add_argument("--verify-shards", type=int, default=1)
+    p_bk.add_argument("--parallel-shards", type=int, default=1)
     p_bk.add_argument("--flavor", default="h200")
     p_bk.add_argument("--timeout", default="4h")
     p_bk.add_argument("--sft-mode", choices=("remote-cpu", "remote-h200", "local"), default="remote-cpu")
