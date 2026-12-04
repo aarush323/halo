@@ -2,11 +2,12 @@
 
 Inputs are H200-verified JSONL pools plus the cudaLLM parquet pool and the
 4-domain general anchors. The mix is enforced by supervised assistant tokens,
-not by row count. Every output row carries a uniform schema:
-``{"messages": [...], "tools": null | "<JSON text>", "provenance": {...}, "assistant_tokens": int}``
-so it serializes to a single Parquet/Arrow schema. Halo parses JSON-text ``tools`` and tool-call
-``arguments`` before it renders (``resolve_row_tools``, ``parse_tool_call_arguments``). Provenance is validated with
-``competition.data.provenance`` when importable.
+not by row count. Every output row is
+``{"messages": "<JSON text>", "tools": "<JSON text>", "provenance": "<JSON text>", "assistant_tokens": int}``:
+tool turns carry keys the other turns lack and most rows hold no tools, so these columns go out as text on every
+row, no tools as ``"null"`` (``encode_jsonl_row``), and the file loads under one Arrow schema. Halo parses JSON-text ``messages``, ``tools`` and tool-call ``arguments``
+before it renders (``resolve_json_value``, ``resolve_row_tools``, ``parse_tool_call_arguments``). Provenance is
+validated with ``competition.data.provenance`` when importable.
 
 Assistant token weights use the exact ``google/gemma-4-26B-A4B-it`` tokenizer when
 ``transformers`` can load it (the HF Job image); otherwise a deterministic
@@ -36,6 +37,7 @@ if str(ROOT) not in sys.path:
 from competition.prompts import build_direct_cuda_prompt, format_kernel_answer  # noqa: E402
 from competition.scripts.smpo_pair_builder import (  # noqa: E402
     MIN_CUSTOM_FRACTION,
+    encode_jsonl_row,
     extract_speedup_iqr,
     speedup_noise_band,
 )
@@ -49,6 +51,7 @@ DIRECT_PCT = 0.60
 REPAIR_PCT = 0.20
 ANCHOR_PCT = 0.25
 ANCHOR_DOMAINS = ("instruction_following", "knowledge", "math", "tool")
+SFT_JSON_TEXT_COLUMNS = ("messages", "tools", "provenance")
 
 DEFAULTS = {
     "cudallm": ROOT / "data_cache" / "cleaned" / "verified_cudallm.jsonl",
@@ -173,7 +176,7 @@ def assistant_text(messages: list[dict[str, Any]]) -> str:
 
 
 def tools_text(tools: Any) -> str | None:
-    """Store tool declarations as JSON text, so every row shares one ``str | None`` column."""
+    """Tool declarations as JSON text, ``None`` where the row declares none."""
     if isinstance(tools, str):
         return tools if tools.strip() else None
     if isinstance(tools, list | dict) and tools:
@@ -685,7 +688,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     train_path = out_dir / "train.jsonl"
     with train_path.open("w", encoding="utf-8") as stream:
         for row in rows:
-            stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            stream.write(encode_jsonl_row(row, SFT_JSON_TEXT_COLUMNS))
 
     # SMPO seed pairs from verified contrastive K3 wins with verified K1 siblings.
     verified_pool = (

@@ -28,6 +28,7 @@ from halo.configs.script_arguments import ModelArguments
 from halo.configs.sft import SFTScriptArguments
 from halo.data.chat_render import render_chat_template
 from halo.data.collators.packing import DataCollatorForCompletionOnlyLMWithPacking
+from halo.data.conversation import resolve_json_value
 from halo.data.pipeline.text_rows import build_chat_row_processor, text_render_kwargs
 from halo.data.turn_markers import resolve_eos_token_ids
 from halo.entrypoints.model_setup import apply_text_path_padding_side
@@ -260,7 +261,7 @@ def _lines(text: str) -> list[str]:
 
 def _leaks(row: dict) -> list[str]:
     texts = []
-    for message in row["messages"]:
+    for message in resolve_json_value(row["messages"]):
         texts += [message.get("content") or "", message.get("reasoning_content") or ""]
         texts += [json.dumps(message["tool_calls"])] if message.get("tool_calls") else []
     return sorted({marker for text in texts for marker in CONTROL_STRINGS if marker in text})
@@ -345,7 +346,8 @@ def main() -> int:
     parser.add_argument("--max-rows", type=int, default=2000)
     parser.add_argument("--eval-enable-thinking", choices=["false", "true"], default="false")
     cli = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # Halo's imports configure the root logger first, so without force the INFO verdict line never prints.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", force=True)
 
     args, sft_config, model_args, _ = parse_configs()
     tokenizer, eos_token_ids = build_tokenizer(args, model_args, sft_config)

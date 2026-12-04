@@ -497,15 +497,26 @@ def build_smoke_sft_cmd(config_rel: str) -> str:
     )
 
 
-def build_train_sft_cmd(config_rel: str, adapter_repo: str) -> str:
-    """Build the full R01-sft 2xH200 training + explicit hf upload command."""
+def build_train_sft_cmd(config_rel: str, adapter_repo: str, output_dir: str = "/outputs/r01-sft") -> str:
+    """Build the full R01-sft 2xH200 training + explicit hf upload command.
+
+    Halo saves the adapter only into ``checkpoint-*`` step directories, never the ``output_dir`` root, so the last
+    one goes to the repo root without its trainer state. ``/outputs`` is a persistent bucket and
+    ``overwrite_output_dir`` keeps old step directories, so a stale one refuses the job before training.
+    """
+    out = shlex.quote(output_dir)
     return "\n".join(
         [
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
             "export HF_HOME=/outputs/hf",
+            f'if compgen -G {out}"/checkpoint-*" > /dev/null; then '
+            f'echo "stale checkpoints in {output_dir}; move them aside before retraining" >&2; exit 1; fi',
             f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- --dataloader_num_workers=2",
-            f"hf upload {shlex.quote(adapter_repo)} /outputs/r01-sft . --repo-type model --private",
+            f'last=$(ls -d {out}/checkpoint-* | sort -V | tail -n 1)',
+            'test -f "$last/adapter_config.json"',
+            f'hf upload {shlex.quote(adapter_repo)} "$last" . --repo-type model --private '
+            "--exclude trainer_state.json --exclude scheduler.pt --exclude 'optimizer*' --exclude 'rng_state*'",
         ]
     )
 

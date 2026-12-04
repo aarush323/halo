@@ -41,6 +41,8 @@ MAX_LENGTH_DIFF_RATIO = 0.65
 DEFAULT_GENERAL_RATIO = 0.15
 DEFAULT_BROKEN_NEGATIVE_CAP_RATIO = 0.25
 CHOSEN_SFT_RATIO_ASSUMED = 1.0
+# CUDA and general pairs carry different provenance keys, and the wc scores are null on most rows.
+SMPO_JSON_TEXT_COLUMNS = ("provenance",)
 
 
 @dataclass(frozen=True)
@@ -168,6 +170,24 @@ def select_contrastive_pair(rows: list[dict[str, Any]]) -> tuple[dict[str, Any],
         if speedup_bucket(s1) < b2 or s2 / max(s1, 1e-9) >= 1.15:
             return k1, k2
     return None
+
+
+def encode_jsonl_row(row: Mapping[str, Any], json_text_columns: Sequence[str]) -> str:
+    """One JSONL line with each of ``json_text_columns`` stored as JSON text on every row.
+
+    ``datasets``' JSON loader fixes the Arrow schema from the file's first 10 MB block and casts every later block to
+    it, so a nested column whose keys or null pattern vary across rows fails the load, as does a column that is null
+    through that block. As text the column is one ``string`` type. A string value is taken as JSON text already, and
+    anything else, ``None`` included (as ``"null"``), is encoded. Halo parses ``conversation_field`` and
+    ``tools_field`` text back before it renders, ``"null"`` tools as none.
+    """
+    encoded = {
+        key: json.dumps(value, ensure_ascii=False, allow_nan=False)
+        if key in json_text_columns and not isinstance(value, str)
+        else value
+        for key, value in row.items()
+    }
+    return json.dumps(encoded, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n"
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -693,7 +713,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as fh:
         for row in final_pairs:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.write(encode_jsonl_row(row, SMPO_JSON_TEXT_COLUMNS))
 
     stats_path = Path(args.stats_output)
     stats_path.parent.mkdir(parents=True, exist_ok=True)

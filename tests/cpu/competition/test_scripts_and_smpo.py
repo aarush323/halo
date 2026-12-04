@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import datasets
 import pytest
 import requests
 
@@ -29,6 +30,21 @@ def _write_jsonl(path, rows):
 
 def _read_jsonl(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_smpo_pairs_with_ragged_provenance_load_under_one_arrow_schema(tmp_path):
+    turns = {"prompt": [{"role": "user", "content": "p"}], "chosen": [{"role": "assistant", "content": "c"}],
+             "rejected": [{"role": "assistant", "content": "r"}]}
+    general = {"source": "a", "pair_type": "general_anchor_synthetic_negative", "length_diff_ratio": 0.1}
+    cuda = {"source": "s", "pair_type": "speed_contrastive", "speedup_gap": 0.4, "chosen_wc_score": 0.9}
+    rows = [{**turns, "provenance": general}] * 30 + [{**turns, "provenance": cuda}]
+    path = tmp_path / "train.jsonl"
+    path.write_text("".join(smpo.encode_jsonl_row(row, smpo.SMPO_JSON_TEXT_COLUMNS) for row in rows), encoding="utf-8")
+    # A 1 KiB chunk puts the CUDA pair in a later Arrow block, as 10 MB does on a large pair set.
+    loaded = datasets.load_dataset("json", data_files=str(path), split="train", chunksize=1 << 10,
+                                   cache_dir=str(tmp_path / "cache"))
+    assert [json.loads(r["provenance"]) for r in loaded] == [row["provenance"] for row in rows]
+    assert loaded[0]["prompt"] == turns["prompt"]
 
 
 # ---------------------------------------------------------------------------
@@ -1366,7 +1382,7 @@ def test_a_zero_general_ratio_drops_the_anchor_mix(tmp_path):
     assert smpo.main(argv) == 0
     rows = _read_jsonl(output)
     assert len(rows) == 40
-    assert all(row["provenance"]["pair_type"] == "speed_contrastive" for row in rows)
+    assert all(json.loads(row["provenance"])["pair_type"] == "speed_contrastive" for row in rows)
 
 
 @pytest.mark.parametrize("ratio", ["1.0", "-0.1", "1.5"])

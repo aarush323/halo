@@ -9,6 +9,7 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+import datasets
 import pytest
 import yaml
 
@@ -476,6 +477,34 @@ def test_anchor_fill_guard_fails_an_underfilled_domain(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="below 50%"):
         sft.main(opts)
     assert set(sft.main([*opts, "--allow-anchor-underfill"])["anchor_fill"].values()) == {0.0}
+    written = json.loads((tmp_path / "out" / "train.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert isinstance(written["messages"], str) and isinstance(written["provenance"], str)
+
+
+def test_sft_rows_with_ragged_tool_turns_load_under_one_arrow_schema(tmp_path):
+    plain = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+    tool = [
+        {"role": "user", "content": "convert"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "call_0", "type": "function", "function": {"name": "f", "arguments": "{\"x\": 1}"}}]},
+        {"role": "tool", "content": "{}", "tool_call_id": "call_0", "name": "f"},
+        {"role": "assistant", "content": "done"},
+    ]
+    rows = [
+        {"messages": messages, "tools": tools, "provenance": {"teacher_model": teacher, "speedup": speedup},
+         "assistant_tokens": 1}
+        for messages, tools, teacher, speedup in [(plain, None, None, None)] * 40 + [(tool, "[]", "t", 1.5)]
+    ]
+    path = tmp_path / "train.jsonl"
+    path.write_text("".join(sft.encode_jsonl_row(row, sft.SFT_JSON_TEXT_COLUMNS) for row in rows), encoding="utf-8")
+    # A 1 KiB chunk puts the tool row in a later Arrow block than the plain rows, as 10 MB does on the Hub file.
+    loaded = datasets.load_dataset("json", data_files=str(path), split="train", chunksize=1 << 10,
+                                   cache_dir=str(tmp_path / "cache"))
+    assert loaded.num_rows == len(rows)
+    assert [json.loads(r["messages"]) for r in loaded] == [row["messages"] for row in rows]
+    assert [json.loads(r["provenance"]) for r in loaded] == [row["provenance"] for row in rows]
+    # Plain rows' tools read back as none, the way Halo's resolve_row_tools parses the cell.
+    assert [json.loads(r["tools"]) for r in loaded] == [None] * 40 + [[]]
 
 
 def test_sentinel_split_alternates_within_domain_and_is_repeatable(tmp_path):
@@ -609,6 +638,29 @@ def test_wave3b_launch_commands_pin_repo_mount_root():
     train_cmd = wave3b.build_train_sft_cmd(cfg_rel, "org/repo")
     assert "--root /workspace/repo_src" in smoke_cmd
     assert "--root /workspace/repo_src" in train_cmd
+
+
+def test_train_sft_uploads_the_last_checkpoint_adapter_and_refuses_stale_steps(tmp_path):
+    out, bin_dir, calls = tmp_path / "r01-sft", tmp_path / "bin", tmp_path / "calls"
+    bin_dir.mkdir()
+    # Halo writes the adapter only into step directories; checkpoint-10 sorts after checkpoint-9 numerically.
+    (bin_dir / "halo").write_text(
+        f"#!/bin/sh\nfor s in 9 10; do mkdir -p {out}/checkpoint-$s; touch {out}/checkpoint-$s/adapter_config.json; "
+        f"done\necho halo >> {calls}\n"
+    )
+    (bin_dir / "hf").write_text(f'#!/bin/sh\necho "$@" >> {calls}\n')
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    cmd = wave3b.build_train_sft_cmd("cfg.yaml", "org/repo", output_dir=str(out))
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+    subprocess.run(["bash", "-c", cmd], env=env, check=True)
+    halo_call, upload = calls.read_text().splitlines()
+    assert halo_call == "halo"
+    assert upload.startswith(f"upload org/repo {out}/checkpoint-10 . ")
+    assert "--exclude trainer_state.json" in upload
+    rerun = subprocess.run(["bash", "-c", cmd], env=env, capture_output=True, text=True)
+    assert rerun.returncode == 1 and "stale checkpoints" in rerun.stderr
+    assert calls.read_text().splitlines() == [halo_call, upload]
 
 
 def test_wave4_harvest_parser_defaults_to_empty_rollouts_and_single_worker():
