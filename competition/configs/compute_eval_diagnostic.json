@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "purpose": "external development diagnostic",
+  "dataset": "nvidia/compute-eval",
+  "revision": "60301f090273ee64967105ebb2eb5bad0aed3595",
+  "source_sha256": "323970eaecb8d0a4d934bae781641748b75592630c3abe2fe89cb6d415985fb6",
+  "group": "cuda-kernels",
+  "eligible": 114,
+  "sampling": "Ascending SHA256 of salt|task_id within difficulty; CUDA C++, released, SM90 compatible, min CUDA <=13.2, no custom base image",
+  "salt": "gemma-compute-eval-diagnostic-v1",
+  "counts": {
+    "easy": 1,
+    "medium": 15,
+    "hard": 8
+  },
+  "ids": [
+    "CUDA/104",
+    "CUDA/195",
+    "CUDA/139",
+    "CUDA/219",
+    "CUDA/92",
+    "CUDA/190",
+    "CUDA/91",
+    "CUDA/229",
+    "CUDA/212",
+    "CUDA/14",
+    "CUDA/28",
+    "CUDA/137",
+    "CUDA/224",
+    "CUDA/118",
+    "CUDA/105",
+    "CUDA/110",
+    "CUDA/189",
+    "CUDA/147",
+    "CUDA/123",
+    "CUDA/119",
+    "CUDA/193",
+    "CUDA/173",
+    "CUDA/168",
+    "CUDA/204"
+  ],
+  "arms": {
+    "base": {
+      "model": "google/gemma-4-26B-A4B-it",
+      "enable_thinking": [
+        true,
+        false
+      ]
+    },
+    "r01": {
+      "model": "dear-basketball/gemma4-26b-cuda-lora-r01",
+      "enable_thinking": [
+        true
+      ]
+    }
+  },
+  "settings": {
+    "temperature": 0.2,
+    "top_p": 0.95,
+    "max_new_tokens": 24576,
+    "max_model_len": 40960,
+    "seed": 42,
+    "prompt_format_version": "compute-eval-full-file-v1"
+  },
+  "prompt_sha256": {
+    "CUDA/104": "1c2e5fecb484ab93b09e03cb5025097b819903c1ddb8a60aedf0c4181f53427a",
+    "CUDA/195": "2ca10b353e49943bb6ffa5c539465fed82c967d06f6ac68758c7644d960babf6",
+    "CUDA/139": "235bcec8cb98f352c53b09a00e3f805801eca676613763b2a79b1acdf2792821",
+    "CUDA/219": "d351d3d233d8e29f9cd3590c2522d664562901895cccaf35526a1a9430d47429",
+    "CUDA/92": "ec51467c73d6aed000fbf79c7f52066cfcf5d034bd43df629fd231e31d59f822",
+    "CUDA/190": "5b4d43afafebdea046c390c5fe9f51164d1f7d4d123b8e3e1a947c4c0e74374a",
+    "CUDA/91": "1e13586c5d201eccfb4354ac824744371ce0058e802ccd6f4619d7d7b8deb902",
+    "CUDA/229": "15d5bb43d2a404e3d7429a493fefff379aa36e00b7d055b3222f5a142d19510e",
+    "CUDA/212": "4064900bc0a8359fbcccc3d739ed60bcdf588ea773b365deb1e827a0b5d8ed50",
+    "CUDA/14": "e6274f787a450071ad1a961ebee54086d8bb434c8e3a10a19626096e738fbaf6",
+    "CUDA/28": "740b2e0511119b6dc2fd50e8d8530c89ffebeea0f38c9f50547a206546648779",
+    "CUDA/137": "649c79007ee1ed015704ed2a4d2d0457a2896fd8b7bc7dfc83a9eadf75f76e9b",
+    "CUDA/224": "93ab1d9067444f32e7cec921a4a2c41623dcaa06e4f9c97a21368a52f6f2f79f",
+    "CUDA/118": "f79e082652a3b8d0b77499038f76a4bcb199592c1fdd14ccaa72afef639207f7",
+    "CUDA/105": "37193bae317342055a4feea998ef736cd8c8cab2fa32aa3f1656ee2c31c5e2d7",
+    "CUDA/110": "398d3c52c674394ae8976a8dd6880d6981bf57d29e886d913bd8794eb7430aba",
+    "CUDA/189": "344c3437516ac5c1ffcc67c76919ee1f1684f5bdedece5077a7a0a4adf5617cf",
+    "CUDA/147": "33cab753b2da6baec829ad9ba338f3e5fac20c5a4bc3b721e2e86eb703d5805e",
+    "CUDA/123": "8e46e4a1494b053ab1e7e721de7038fb8c9619e4c517ad72479f2b3d65de5e1e",
+    "CUDA/119": "971068d16a6169395c73a7e2fa0ddff9331a0786eab7abad0b0c18304a839121",
+    "CUDA/193": "8eb42eb82b56b41b3c01c2b2f19b742d64deccbcd9dc497402edfc5622909010",
+    "CUDA/173": "eaeb87d67ae64e9930b4bb525ac30d5e25cf06736673c213200e3a99f5b25efb",
+    "CUDA/168": "a14a4fd639721c69eaad1b2d2d1ed2c7c5d32e5f5d97e607595564a69984597f",
+    "CUDA/204": "90c20a5d8533cbaa3ec79b2555b644713a49f5583dd680933320d2a2fd250e4c"
+  }
+}
