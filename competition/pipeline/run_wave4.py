@@ -191,9 +191,16 @@ def _verification_gate(files: list[Path]) -> None:
 def _launch_job(*, name: str, flavor: str, timeout: str, cmd: str, dry_run: bool) -> dict[str, Any]:
     """Keep dependent jobs on the primary bucket holding their inputs and checkpoints."""
     _assert_budget(flavor=flavor, timeout=timeout, dry_run=dry_run, label=name)
+    preamble = (
+        f"set -eu\n"
+        f"cd {REPO_MOUNT_DST}\n"
+        f"export PYTHONPATH={REPO_MOUNT_DST}\n"
+        f"export HF_HOME=/outputs/hf\n"
+        f"export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\n"
+    )
     result, _ = launch_hf_job(
         name=name, flavor=flavor, timeout=timeout, dry_run=dry_run, failover=False,
-        cmd=f"set -eu\ncd {REPO_MOUNT_DST}\nexport PYTHONPATH={REPO_MOUNT_DST}\n{cmd}",
+        cmd=preamble + cmd,
     )
     return result
 
@@ -335,7 +342,7 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
             stage_to_bucket(staged_candidates, staged_remote, dry_run=False, failover=False)
         verify_cmd = (
             f"python3 {BATCH_VERIFY.relative_to(ROOT)} --input /outputs/wave4/candidates.jsonl "
-            f"--output /tmp/verified.jsonl --arch 9.0 && cp /tmp/verified.jsonl /outputs/{verified_remote}"
+            f"--output /outputs/{verified_remote} --mode final_4dist --timing-mode hardened --resume"
         )
         _launch_job(
             name="wave4-batch-verify-h200", flavor="h200", timeout=args.verify_timeout,
@@ -357,7 +364,9 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
         _run(
             [sys.executable, str(WHITECIRCLE), "score-candidates",
              "--input", str(verified_local), "--output", str(scored_local),
-             "--clean-min-score", str(CLEAN_MIN_SCORE), *([] if args.force else ["--resume"])],
+             "--clean-min-score", str(CLEAN_MIN_SCORE),
+             "--max-workers", str(args.max_workers),
+             *([] if args.force else ["--resume"])],
             dry_run=args.dry_run,
         )
 
@@ -475,7 +484,9 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         return 0
 
     kernel_jump = kernel["r02"] - kernel["r01"]
-    drops = {d: (general["r01"][d] - general["r02"][d]) * 100.0 for d in SENTINEL_DOMAINS}
+    drops_vs_base = {d: round((general["base"][d] - general["r02"][d]) * 100.0, 4) for d in SENTINEL_DOMAINS}
+    drops_vs_r01 = {d: round((general["r01"][d] - general["r02"][d]) * 100.0, 4) for d in SENTINEL_DOMAINS}
+    drops = {d: max(drops_vs_base[d], drops_vs_r01[d]) for d in SENTINEL_DOMAINS}
     breaches = {d: drop for d, drop in drops.items() if drop > GENERAL_DROP_MAX_PP}
     best_base = max(kernel["base"], kernel["base_think_off"])
     passed = bool(kernel_jump > 0 and kernel["r02"] > best_base and not breaches)
@@ -488,6 +499,8 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         "kernel_jump": kernel_jump,
         "general_scores": general,
         "general_drop_pp": drops,
+        "general_drop_vs_base_pp": drops_vs_base,
+        "general_drop_vs_r01_pp": drops_vs_r01,
         "passed": passed,
     })
 
@@ -534,11 +547,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(cal)
 
     hp = sub.add_parser("harvest-and-pair", help="H200 retime + White Circle scoring + SMPO pair upload")
-    hp.add_argument("--rollouts", nargs="+", required=True, help="Sampled R01-sft rollout JSONL files")
+    hp.add_argument("--rollouts", nargs="*", default=[], help="Sampled R01-sft rollout JSONL files")
     hp.add_argument("--seed-pairs", default=str(SEED_PAIRS_PATH), help="CUDA-L1 seed pairs JSONL")
     hp.add_argument("--anchors", default="", help="General anchor JSONL (default: 4-domain anchors)")
     hp.add_argument("--general-ratio", type=float, default=0.15, help="General anchor pair ratio")
     hp.add_argument("--verify-timeout", default="3h", help="Batch verify job timeout")
+    hp.add_argument("--max-workers", type=int, default=1,
+                    help="Concurrent White Circle requests during candidate scoring (1 avoids API rate limits)")
     add_common(hp)
 
     mg = sub.add_parser("merge-r01", help="Merge the R01-sft LoRA adapter into clean weights")

@@ -513,5 +513,60 @@ def test_wave3b_launch_commands_pin_repo_mount_root():
     assert "--root /workspace/repo_src" in train_cmd
 
 
+def test_wave4_harvest_parser_defaults_to_empty_rollouts_and_single_worker():
+    args = wave4.build_parser().parse_args(["harvest-and-pair"])
+    assert args.rollouts == []
+    assert args.max_workers == 1
+
+
+def test_wave4_launch_job_sets_hf_cache_and_cuda_alloc_conf(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(wave4, "_assert_budget", lambda **kwargs: None)
+    monkeypatch.setattr(wave4, "launch_hf_job", lambda **kwargs: (seen.update(kwargs) or {"status": "COMPLETED"}, "b"))
+    wave4._launch_job(name="j", flavor="h200", timeout="1h", cmd="echo ok", dry_run=False)
+    assert "export HF_HOME=/outputs/hf" in seen["cmd"]
+    assert "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in seen["cmd"]
+
+
+def test_wave4_eval_gate_catches_cumulative_general_drop_vs_base(tmp_path, monkeypatch):
+    monkeypatch.setattr(wave4, "WAVE4_DIR", tmp_path / "wave4")
+    for attr in ("DEV_PROBLEMS_PATH", "SENTINELS_PATH"):
+        dummy = tmp_path / f"{attr.lower()}.jsonl"
+        dummy.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setattr(wave4, attr, dummy)
+    monkeypatch.setattr(wave4, "stage_to_bucket", lambda *args, **kwargs: "")
+    monkeypatch.setattr(wave4, "split_sentinels", lambda path: ({"select": path}, {"select": "sha"}))
+    monkeypatch.setattr(wave4, "_verification_gate", lambda files: None)
+    monkeypatch.setattr(wave4, "_launch_job", lambda **kwargs: {"status": "COMPLETED"})
+
+    kernel_scores = {"base": 10.0, "base_think_off": 10.0, "r01": 20.0, "r02": 30.0}
+    general_scores = {
+        "base": dict.fromkeys(wave4.SENTINEL_DOMAINS, 0.80),
+        "r01": {**dict.fromkeys(wave4.SENTINEL_DOMAINS, 0.80), "if": 0.78},
+        "r02": {**dict.fromkeys(wave4.SENTINEL_DOMAINS, 0.80), "if": 0.76},
+    }
+
+    def fake_pull(remote, local, *, dry_run=False):
+        local.parent.mkdir(parents=True, exist_ok=True)
+        name = Path(remote).stem
+        if name.startswith("eval_kernels_"):
+            tag = name.removeprefix("eval_kernels_")
+            payload = {"metrics": {"invalid_episodes": 0, "tasks": 48, "Fast(>1x)%": kernel_scores[tag]}}
+        else:
+            tag = name.removeprefix("eval_general_")
+            payload = {"domains": {d: {"accuracy": general_scores[tag][d]} for d in wave4.SENTINEL_DOMAINS}}
+        local.write_text(json.dumps(payload), encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(wave4, "pull_from_bucket", fake_pull)
+    args = wave4.build_parser().parse_args(["eval-gate"])
+    assert wave4.cmd_eval_gate(args) == 1
+    gate = json.loads((tmp_path / "wave4" / "select" / "eval_gate.json").read_text(encoding="utf-8"))
+    assert gate["passed"] is False
+    assert gate["general_drop_vs_r01_pp"]["if"] == pytest.approx(2.0)
+    assert gate["general_drop_vs_base_pp"]["if"] == pytest.approx(4.0)
+    assert gate["general_drop_pp"]["if"] == pytest.approx(4.0)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
