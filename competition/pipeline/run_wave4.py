@@ -343,6 +343,7 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
         verify_cmd = (
             f"python3 {BATCH_VERIFY.relative_to(ROOT)} --input /outputs/wave4/candidates.jsonl "
             f"--output /outputs/{verified_remote} --mode final_4dist --timing-mode hardened --resume"
+            " --precompile-workers 8 --precompile-batch-size 32"
         )
         _launch_job(
             name="wave4-batch-verify-h200", flavor="h200", timeout=args.verify_timeout,

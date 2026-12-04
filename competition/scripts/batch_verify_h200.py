@@ -8,19 +8,25 @@ memory ratio calculation, compact repair feedback, and summary statistics.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
+import hashlib
 import importlib
 import importlib.util
+import inspect
 import json
 import logging
 import math
 import os
+import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +34,183 @@ LOGGER = logging.getLogger("batch_verify_h200")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VERIFIER_PATH = REPO_ROOT / "competition" / "verifier.py"
 MAX_FEEDBACK_CHARS = 3990
+_FLAG_ALLOWLIST_RE = re.compile(
+    r"(?:-O[0-3]|-std=c\+\+\d+|--?(?:use_fast_math|lineinfo)|--expt-[\w-]+|"
+    r"--ptxas-options=-v|-arch=sm_\d+a?)"
+)
+
+
+class _PrecompileStubExtension:
+    """Placeholder module returned to candidate import-time code after .so build."""
+
+    def __getattr__(self, _name: str) -> Any:
+        return lambda *args, **kwargs: None
+
+
+def _resolve_cache_dir(cache_dir: Path | None) -> Path:
+    cache = Path(cache_dir or (Path(tempfile.gettempdir()) / f"halo-kbv-{os.getuid()}")).absolute()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return cache
+
+
+def _run_precompile_worker(job_path: Path) -> int:
+    """Compile one CUDA candidate into verifier.py's shared build cache on CPU only."""
+    try:
+        job = json.loads(job_path.read_text(encoding="utf-8"))
+        cache = Path(job["cache_dir"]).absolute()
+        scratch = Path(job["scratch_dir"]).absolute()
+        arch = str(job["arch"])
+        candidate_code = str(job["candidate_code"])
+        dialect = str(job["dialect"])
+
+        torch_mod = importlib.import_module("torch")
+        cpp = importlib.import_module("torch.utils.cpp_extension")
+        verifier = _load_verifier_module()
+
+        os.environ["TORCH_CUDA_ARCH_LIST"] = arch
+        if cpp.CUDA_HOME:
+            include = Path(cpp.CUDA_HOME) / "include"
+            os.environ["CPATH"] = os.pathsep.join(filter(None, (str(include), os.environ.get("CPATH"))))
+
+        abi = [
+            str(torch_mod.__version__),
+            torch_mod.version.cuda,
+            torch_mod._C._GLIBCXX_USE_CXX11_ABI,
+            sys.implementation.cache_tag,
+        ]
+        identity = [hashlib.sha256(candidate_code.encode()).hexdigest(), dialect, arch, abi]
+        inline = cpp.load_inline
+
+        def precompile_inline(*args: Any, **kwargs: Any) -> _PrecompileStubExtension:
+            bound = inspect.signature(inline).bind(*args, **kwargs)
+            bound.apply_defaults()
+            options = dict(bound.arguments)
+            if any(options.get(k) for k in ("build_directory", "extra_ldflags", "extra_include_paths")):
+                raise ValueError("Custom build paths or linker flags are unsupported")
+            for key in ("extra_cflags", "extra_cuda_cflags"):
+                if any(not _FLAG_ALLOWLIST_RE.fullmatch(f) for f in options.get(key) or ()):
+                    raise ValueError(f"Unsupported {key}")
+            options["extra_cuda_cflags"] = list(
+                dict.fromkeys([*(options.get("extra_cuda_cflags") or []), "--ptxas-options=-v"])
+            )
+            digest = verifier._cache_key([identity, options])
+            folder = cache / digest
+            folder.mkdir(mode=0o700, exist_ok=True)
+            name = "kbv_" + digest[:24]
+            artifact = folder / (name + ".so")
+            stats = folder / "ptxas.json"
+            with (folder / "build.lock").open("a", encoding="utf-8") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not (artifact.exists() and stats.exists()):
+                    with tempfile.TemporaryDirectory(dir=scratch) as stage:
+                        options.update(name=name, build_directory=stage, verbose=True)
+                        with tempfile.TemporaryFile(mode="w+b") as log:
+                            sys.stdout.flush()
+                            saved = os.dup(1)
+                            try:
+                                os.dup2(log.fileno(), 1)
+                                module = inline(**options)
+                            finally:
+                                sys.stdout.flush()
+                                os.dup2(saved, 1)
+                                os.close(saved)
+                                log.seek(0)
+                                output = log.read().decode(errors="replace")
+                        ptxas = verifier._ptxas_stats(output)
+                        os.replace(module.__file__, artifact)
+                        _atomic_write_json(stats, ptxas)
+            return _PrecompileStubExtension()
+
+        cpp.load_inline = precompile_inline
+        verifier._module(candidate_code, "kb_candidate_precompile", scratch)
+    except Exception:
+        return 0
+    return 0
+
+
+def _precompile_batch(
+    verifier: Any,
+    batch_rows: list[dict[str, Any]],
+    *,
+    default_dialect: str,
+    arch: str,
+    cache_dir: Path | None,
+    compile_timeout: int,
+    precompile_workers: int,
+) -> int:
+    """Warm verifier.py's CUDA .so cache across parallel CPU workers before GPU timing."""
+    if precompile_workers <= 0 or not batch_rows:
+        return 0
+    cache = _resolve_cache_dir(cache_dir)
+    eligible: list[tuple[str, str]] = []
+    for row in batch_rows:
+        dialect = str(row.get("dialect") or default_dialect)
+        ref = row.get("reference_code")
+        cand = row.get("candidate_code")
+        if dialect != "cuda" or not isinstance(ref, str) or not isinstance(cand, str):
+            continue
+        if verifier.static_antihack_check(cand, "cuda", ref) == []:
+            eligible.append((dialect, cand))
+    if not eligible:
+        return 0
+
+    started = time.perf_counter()
+    worker_count = min(precompile_workers, len(eligible), max(1, (os.cpu_count() or 4) // 2))
+    script_path = str(Path(__file__).resolve())
+
+    def compile_one(item: tuple[str, str]) -> None:
+        dialect, candidate_code = item
+        with tempfile.TemporaryDirectory(prefix="precompile-", dir=cache) as temp:
+            scratch = Path(temp)
+            job_file = scratch / "job.json"
+            job_file.write_text(
+                json.dumps(
+                    {
+                        "candidate_code": candidate_code,
+                        "dialect": dialect,
+                        "arch": arch,
+                        "cache_dir": str(cache),
+                        "scratch_dir": str(scratch),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = verifier._worker_env(scratch) | {
+                "CUDA_VISIBLE_DEVICES": "",
+                "TORCH_CUDA_ARCH_LIST": arch,
+                "MAX_JOBS": "2",
+            }
+            proc = subprocess.Popen(
+                [sys.executable, "-I", script_path, "--precompile-worker", str(job_file)],
+                cwd=scratch,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            try:
+                proc.wait(timeout=compile_timeout)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        futures = [pool.submit(compile_one, item) for item in eligible]
+        for future in as_completed(futures):
+            future.result()
+
+    LOGGER.info(
+        "Precompile batch finished: eligible=%d/%d workers=%d elapsed=%.2fs",
+        len(eligible),
+        len(batch_rows),
+        worker_count,
+        time.perf_counter() - started,
+    )
+    return len(eligible)
 
 
 def _load_verifier_module() -> Any:
@@ -500,23 +683,75 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--execution-timeout", type=int, default=15, help="Execution timeout seconds (default: 15).")
     parser.add_argument("--seed", type=int, default=0, help="Default RNG seed when a row omits seed (default: 0).")
     parser.add_argument("--arch", type=str, default="9.0", help="Default TORCH_CUDA_ARCH_LIST (default: 9.0).")
+    parser.add_argument(
+        "--precompile-workers",
+        type=int,
+        default=0,
+        help="Parallel CPU-only CUDA precompile workers per batch (0 disables).",
+    )
+    parser.add_argument(
+        "--precompile-batch-size",
+        type=int,
+        default=32,
+        help="Rows to precompile on CPU before exclusive GPU verification.",
+    )
     parser.add_argument("--skip-env-check", action="store_true", help="Skip startup CUDA/TF32/nvcc/ninja check.")
     return parser.parse_args(argv)
 
 
+def _iter_pending_shard_rows(
+    input_path: Path,
+    *,
+    shard_index: int,
+    num_shards: int,
+    seen_ids: set[str],
+    max_rows: int | None,
+) -> tuple[list[tuple[int, dict[str, Any], str]], int]:
+    """Collect unprocessed shard rows cleanly while counting resumed skips."""
+    pending: list[tuple[int, dict[str, Any], str]] = []
+    skipped = 0
+    with input_path.open("r", encoding="utf-8") as handle:
+        row_idx = 0
+        for raw_line in handle:
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            current_idx = row_idx
+            row_idx += 1
+            if current_idx % num_shards != shard_index:
+                continue
+            row = json.loads(stripped)
+            cid = str(row.get("candidate_id", f"row_{current_idx}"))
+            if cid in seen_ids:
+                skipped += 1
+                continue
+            pending.append((current_idx, row, cid))
+            seen_ids.add(cid)
+            if max_rows is not None and len(pending) >= max_rows:
+                break
+    return pending, skipped
+
+
 def main(argv: list[str] | None = None) -> int:
     """Stream candidates.jsonl through verify_and_time_candidate and emit verified.jsonl + summary."""
+    raw_argv = sys.argv[1:] if argv is None else argv
+    if len(raw_argv) >= 2 and raw_argv[0] == "--precompile-worker":
+        return _run_precompile_worker(Path(raw_argv[1]))
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    args = parse_args(argv)
+    args = parse_args(raw_argv)
 
     if args.num_shards < 1 or not (0 <= args.shard_index < args.num_shards):
         raise ValueError(f"Invalid shard configuration: shard_index={args.shard_index}, num_shards={args.num_shards}")
+    if args.precompile_workers < 0 or args.precompile_batch_size < 1:
+        raise ValueError("precompile-workers must be >= 0 and precompile-batch-size must be >= 1")
     if not args.input.is_file():
         raise FileNotFoundError(f"Input candidates file not found: {args.input}")
 
     started = time.perf_counter()
     env_info = None if args.skip_env_check else _verify_h200_env(args.output, args.arch)
     verifier = _load_verifier_module()
+    effective_arch = str((env_info or {}).get("compute_capability") or args.arch)
 
     seen_ids = (
         _load_existing_ids(args.output, retry_infra_invalid=args.retry_infra_invalid)
@@ -530,42 +765,65 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     summary_path = Path(f"{args.output}.summary.json")
 
+    def verify_and_record(current_idx: int, row: dict[str, Any], cid: str) -> None:
+        nonlocal processed
+        record = _verify_single_row(verifier, row, row_index=current_idx, args=args)
+        _atomic_append_jsonl(args.output, record)
+        processed += 1
+        if processed % 10 == 0:
+            LOGGER.info(
+                "Shard %d/%d progress: processed=%d skipped=%d last=(%s, status=%s, speedup=%s)",
+                args.shard_index,
+                args.num_shards,
+                processed,
+                skipped,
+                cid,
+                record["status"],
+                record["speedup"],
+            )
+
     try:
-        with args.input.open("r", encoding="utf-8") as handle:
-            row_idx = 0
-            for raw_line in handle:
-                stripped = raw_line.strip()
-                if not stripped:
-                    continue
-                current_idx = row_idx
-                row_idx += 1
-                if current_idx % args.num_shards != args.shard_index:
-                    continue
-
-                row = json.loads(stripped)
-                cid = str(row.get("candidate_id", f"row_{current_idx}"))
-                if cid in seen_ids:
-                    skipped += 1
-                    continue
-
-                record = _verify_single_row(verifier, row, row_index=current_idx, args=args)
-                _atomic_append_jsonl(args.output, record)
-                seen_ids.add(cid)
-                processed += 1
-
-                if processed % 10 == 0:
-                    LOGGER.info(
-                        "Shard %d/%d progress: processed=%d skipped=%d last=(%s, status=%s, speedup=%s)",
-                        args.shard_index,
-                        args.num_shards,
-                        processed,
-                        skipped,
-                        cid,
-                        record["status"],
-                        record["speedup"],
-                    )
-                if args.max_rows is not None and processed >= args.max_rows:
-                    break
+        if args.precompile_workers == 0:
+            with args.input.open("r", encoding="utf-8") as handle:
+                row_idx = 0
+                for raw_line in handle:
+                    stripped = raw_line.strip()
+                    if not stripped:
+                        continue
+                    current_idx = row_idx
+                    row_idx += 1
+                    if current_idx % args.num_shards != args.shard_index:
+                        continue
+                    row = json.loads(stripped)
+                    cid = str(row.get("candidate_id", f"row_{current_idx}"))
+                    if cid in seen_ids:
+                        skipped += 1
+                        continue
+                    seen_ids.add(cid)
+                    verify_and_record(current_idx, row, cid)
+                    if args.max_rows is not None and processed >= args.max_rows:
+                        break
+        else:
+            pending, skipped = _iter_pending_shard_rows(
+                args.input,
+                shard_index=args.shard_index,
+                num_shards=args.num_shards,
+                seen_ids=seen_ids,
+                max_rows=args.max_rows,
+            )
+            for start in range(0, len(pending), args.precompile_batch_size):
+                chunk = pending[start : start + args.precompile_batch_size]
+                _precompile_batch(
+                    verifier,
+                    [row for _, row, _ in chunk],
+                    default_dialect=args.dialect,
+                    arch=effective_arch,
+                    cache_dir=args.cache_dir,
+                    compile_timeout=args.compile_timeout,
+                    precompile_workers=args.precompile_workers,
+                )
+                for current_idx, row, cid in chunk:
+                    verify_and_record(current_idx, row, cid)
     finally:
         summary = _compute_summary(
             args.output,

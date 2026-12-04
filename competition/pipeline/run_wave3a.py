@@ -756,6 +756,7 @@ def _run_sharded_h200_verify(
             f"--mode {shlex.quote(mode)} "
             f"--timing-mode {shlex.quote(timing_mode)} "
             f"--shard-index {shard_idx} --num-shards {num_shards} --resume"
+            " --precompile-workers 8 --precompile-batch-size 32"
         )
         specs.append(
             {

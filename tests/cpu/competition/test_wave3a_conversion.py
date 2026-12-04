@@ -92,6 +92,7 @@ def test_parallel_sharded_h200_verify_runs_single_gate_and_merges_in_shard_order
     assert len(budget_calls) == 1 and budget_calls[0]["num_jobs"] == 3
     assert len(pytest_calls) == 1
     assert len(launch_calls) == 3 and all(call["run_gate"] is False for call in launch_calls)
+    assert all("--precompile-workers 8 --precompile-batch-size 32" in call["cmd"] for call in launch_calls)
     assert [row["shard"] for row in rows] == [0, 1, 2]
     assert elapsed == pytest.approx(33.0)
 

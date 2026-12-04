@@ -182,6 +182,8 @@ def test_batch_defaults_use_the_hardened_four_distribution_mode():
     assert (args.compile_timeout, args.execution_timeout) == (45, 15)
     assert not args.resume
     assert not args.retry_infra_invalid
+    assert args.precompile_workers == 0
+    assert args.precompile_batch_size == 32
 
 
 @pytest.mark.parametrize(
@@ -261,6 +263,111 @@ def test_load_existing_ids_skips_malformed_lines_and_rows_without_an_id(tmp_path
 
 def test_load_existing_ids_of_a_missing_file_is_empty(tmp_path):
     assert batch._load_existing_ids(tmp_path / "absent.jsonl", retry_infra_invalid=False) == set()
+
+
+def test_precompile_batch_skips_ineligible_and_isolates_workers(tmp_path, monkeypatch):
+    class _FakeVerifier:
+        @staticmethod
+        def static_antihack_check(cand, dialect, ref):
+            return [] if "bad_hack" not in cand else ["rejected"]
+
+        @staticmethod
+        def _worker_env(scratch):
+            return {"PATH": "/usr/bin", "HOME": str(scratch), "TMPDIR": str(scratch)}
+
+    spawned = []
+
+    class _FakeProc:
+        def __init__(self, argv, *, cwd, env, **kwargs):
+            job = json.loads(Path(argv[-1]).read_text(encoding="utf-8"))
+            spawned.append((argv, env, job))
+            self.pid = 999999
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(batch.subprocess, "Popen", _FakeProc)
+    monkeypatch.setattr(batch.os, "killpg", lambda *args: None)
+
+    rows = [
+        {"candidate_id": "ok_cuda", "dialect": "cuda", "reference_code": "ref", "candidate_code": "good"},
+        {"candidate_id": "triton_row", "dialect": "triton", "reference_code": "ref", "candidate_code": "good"},
+        {"candidate_id": "static_bad", "dialect": "cuda", "reference_code": "ref", "candidate_code": "bad_hack"},
+    ]
+    count = batch._precompile_batch(
+        _FakeVerifier(),
+        rows,
+        default_dialect="cuda",
+        arch="9.0",
+        cache_dir=tmp_path / "cache",
+        compile_timeout=45,
+        precompile_workers=4,
+    )
+    assert count == 1
+    assert len(spawned) == 1
+    argv, env, job = spawned[0]
+    assert argv[1:4] == ["-I", str(Path(batch.__file__).resolve()), "--precompile-worker"]
+    assert env["CUDA_VISIBLE_DEVICES"] == ""
+    assert env["TORCH_CUDA_ARCH_LIST"] == "9.0"
+    assert job["candidate_code"] == "good"
+
+
+def test_main_runs_precompile_phase_before_verify_per_batch(tmp_path, monkeypatch):
+    inp = _write_jsonl(
+        tmp_path / "in.jsonl",
+        [{"candidate_id": f"c{i}", "reference_code": "ref", "candidate_code": f"code{i}"} for i in range(3)],
+    )
+    out = tmp_path / "out.jsonl"
+    events = []
+
+    class _FakeVerifier:
+        pass
+
+    monkeypatch.setattr(batch, "_load_verifier_module", lambda: _FakeVerifier())
+    monkeypatch.setattr(
+        batch,
+        "_precompile_batch",
+        lambda verifier, batch_rows, **kwargs: events.append(
+            ("precompile", [r["candidate_id"] for r in batch_rows])
+        )
+        or len(batch_rows),
+    )
+    monkeypatch.setattr(
+        batch,
+        "_verify_single_row",
+        lambda verifier, row, **kwargs: events.append(("verify", row["candidate_id"]))
+        or {
+            "candidate_id": row["candidate_id"],
+            "status": "passed",
+            "infra_invalid": False,
+            "compiled": True,
+            "correct": True,
+            "speedup": 1.5,
+            "mem_ratio": 1.0,
+        },
+    )
+
+    rc = batch.main(
+        [
+            "--input",
+            str(inp),
+            "--output",
+            str(out),
+            "--skip-env-check",
+            "--precompile-workers",
+            "2",
+            "--precompile-batch-size",
+            "2",
+        ]
+    )
+    assert rc == 0
+    assert events == [
+        ("precompile", ["c0", "c1"]),
+        ("verify", "c0"),
+        ("verify", "c1"),
+        ("precompile", ["c2"]),
+        ("verify", "c2"),
+    ]
 
 
 def test_atomic_append_jsonl_adds_one_durable_line(tmp_path):
