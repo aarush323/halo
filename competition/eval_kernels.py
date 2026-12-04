@@ -174,7 +174,8 @@ def _extract(text):
     return text if not blocks and "```" not in text else ""
 
 
-def _generate(args, tasks):
+def _generate_stream(args, tasks):
+    """Yield ``(task, completion)`` one problem at a time so the caller can checkpoint each verdict."""
     import torch  # noqa: PLC0415
     from peft import PeftConfig, PeftModel  # noqa: PLC0415
     from transformers import AutoModelForImageTextToText, AutoTokenizer, set_seed  # noqa: PLC0415
@@ -205,34 +206,79 @@ def _generate(args, tasks):
         model = PeftModel.from_pretrained(model, args.model, token=token)
     model.eval()
     set_seed(args.seed)
-    completions = []
-    with torch.inference_mode():
-        for task in tasks:
-            # The CUDA prompt is the one the training rows were generated with.
-            prompt = (
-                build_direct_cuda_prompt(task["prompt_source"])
-                if args.dialect == "cuda"
-                else "Implement the reference as a Python torch.nn.Module named ModelNew using a @triton.jit "
-                "kernel. Preserve its constructor, parameters, input and output semantics and precision. "
-                "Return one complete Python code block.\n\n" + task["prompt_source"]
-            )
-            inputs = tokenizer.apply_chat_template(
-                [{"role": "user", "content": prompt}],
-                chat_template=template,
-                tokenize=True,
-                add_generation_prompt=True,
-                enable_thinking=args.enable_thinking,
-                return_dict=True,
-                return_tensors="pt",
-            ).to(model.get_input_embeddings().weight.device)
-            output = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=True)
-            completion = tokenizer.decode(output[0, inputs["input_ids"].shape[-1] :], skip_special_tokens=False)
-            completions.append(_extract(completion))
-            del inputs, output
-    del model, tokenizer
-    gc.collect()
-    torch.cuda.empty_cache()
-    return completions
+    try:
+        with torch.inference_mode():
+            for task in tasks:
+                # The CUDA prompt is the one the training rows were generated with.
+                prompt = (
+                    build_direct_cuda_prompt(task["prompt_source"])
+                    if args.dialect == "cuda"
+                    else "Implement the reference as a Python torch.nn.Module named ModelNew using a @triton.jit "
+                    "kernel. Preserve its constructor, parameters, input and output semantics and precision. "
+                    "Return one complete Python code block.\n\n" + task["prompt_source"]
+                )
+                inputs = tokenizer.apply_chat_template(
+                    [{"role": "user", "content": prompt}],
+                    chat_template=template,
+                    tokenize=True,
+                    add_generation_prompt=True,
+                    enable_thinking=args.enable_thinking,
+                    return_dict=True,
+                    return_tensors="pt",
+                ).to(model.get_input_embeddings().weight.device)
+                output = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=True)
+                completion = tokenizer.decode(output[0, inputs["input_ids"].shape[-1] :], skip_special_tokens=False)
+                del inputs, output
+                yield task, _extract(completion)
+    finally:
+        del model, tokenizer
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def _generate(args, tasks):
+    return [code for _, code in _generate_stream(args, tasks)]
+
+
+def checkpoint_path(output):
+    """Sibling JSONL that accumulates finished rows so an interrupt never burns completed evals."""
+    return output.with_name(output.name + ".ckpt.jsonl")
+
+
+def _load_checkpoint(path):
+    """Read finished rows from the checkpoint, tolerating a torn final line from a killed run."""
+    done = {}
+    if not path.is_file():
+        return done
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and row.get("task_id"):
+            done[str(row["task_id"])] = row
+    return done
+
+
+def _sync_checkpoint(path, done):
+    """Rewrite the checkpoint with only its valid rows so appends never follow a torn line."""
+    payload = "".join(json.dumps(row, allow_nan=False) + "\n" for row in done.values())
+    if path.is_file() and path.read_text(encoding="utf-8") == payload:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as stream:
+        stream.write(payload)
+    Path(stream.name).replace(path)
+
+
+def _append_checkpoint(stream, row):
+    """Durably record one finished problem before the next one starts."""
+    stream.write(json.dumps(row, allow_nan=False) + "\n")
+    stream.flush()
+    os.fsync(stream.fileno())
 
 
 def paired_bootstrap_ci(before, after, *, seed=0, draws=2000):
@@ -294,34 +340,44 @@ def main():
     parser.add_argument("--enable-thinking", choices=["false", "true"], default="false")
     parser.add_argument("--max-tasks", type=int)
     parser.add_argument("--max-new-tokens", type=int, default=4096)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     args.enable_thinking = args.enable_thinking == "true"
     if args.max_new_tokens < 1 or (args.max_tasks is not None and args.max_tasks < 1):
         parser.error("max-tasks and max-new-tokens must be positive")
     available = load_problems(args.problems)
     tasks = available[: args.max_tasks]
-    completions = _generate(args, tasks)
-    rows = []
-    for task, code in zip(tasks, completions, strict=True):
-        verdict = verify_and_time_candidate(
-            task["reference_code"],
-            code,
-            seed=args.seed,
-            dialect=args.dialect,
-            hidden_test_spec=task["hidden_test_spec"],
-            timing_mode=args.timing_mode,
-        )
-        rows.append(
-            {
-                "task_id": task["task_id"],
-                "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
-                "reference_sha256": hashlib.sha256(task["reference_code"].encode()).hexdigest(),
-                "candidate_code": code,
-                **verdict,
-            }
-        )
+    checkpoint = checkpoint_path(args.output)
+    done = _load_checkpoint(checkpoint) if (args.resume or checkpoint.is_file()) else {}
+    rows_by_id = {task["task_id"]: done[task["task_id"]] for task in tasks if task["task_id"] in done}
+    pending = [task for task in tasks if task["task_id"] not in rows_by_id]
+    if rows_by_id:
+        sys.stderr.write(f"Resume: {len(rows_by_id)} finished problems kept from {checkpoint}\n")
+    if pending:
+        _sync_checkpoint(checkpoint, rows_by_id)
+        with checkpoint.open("a", encoding="utf-8") as stream:
+            for task, code in _generate_stream(args, pending):
+                verdict = verify_and_time_candidate(
+                    task["reference_code"],
+                    code,
+                    seed=args.seed,
+                    dialect=args.dialect,
+                    hidden_test_spec=task["hidden_test_spec"],
+                    timing_mode=args.timing_mode,
+                )
+                row = {
+                    "task_id": task["task_id"],
+                    "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
+                    "reference_sha256": hashlib.sha256(task["reference_code"].encode()).hexdigest(),
+                    "candidate_code": code,
+                    **verdict,
+                }
+                rows_by_id[task["task_id"]] = row
+                _append_checkpoint(stream, row)
+    rows = [rows_by_id[task["task_id"]] for task in tasks]
     report = {
-        "settings": vars(args) | {"output": str(args.output), "do_sample": True, "available_tasks": len(available)},
+        "settings": ({k: v for k, v in vars(args).items() if k != "resume"}
+                     | {"output": str(args.output), "do_sample": True, "available_tasks": len(available)}),
         "metrics": summarize(rows, args.seed),
         "tasks": rows,
     }
@@ -330,6 +386,7 @@ def main():
         json.dump(report, stream, indent=2, allow_nan=False)
         stream.write("\n")
     Path(stream.name).replace(args.output)
+    checkpoint.unlink(missing_ok=True)
     if report["metrics"]["invalid_episodes"]:
         sys.stderr.write("Infrastructure failures are recorded in the output. Rerun before reporting a score.\n")
         return 2

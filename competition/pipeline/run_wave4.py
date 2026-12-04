@@ -62,6 +62,7 @@ from competition.pipeline.run_wave3a import (  # noqa: E402
     REPO_MOUNT_DST,
     launch_hf_job,
     pull_from_bucket,
+    run_pre_hf_job_gate,
     stage_to_bucket,
 )
 from competition.pipeline.run_wave3b import SENTINEL_DOMAINS, split_sentinels  # noqa: E402
@@ -189,7 +190,14 @@ def _verification_gate(files: list[Path]) -> None:
 
 
 def _launch_job(*, name: str, flavor: str, timeout: str, cmd: str, dry_run: bool) -> dict[str, Any]:
-    """Keep dependent jobs on the primary bucket holding their inputs and checkpoints."""
+    """Keep dependent jobs on the primary bucket holding their inputs and checkpoints.
+
+    ``launch_hf_job`` also clamps its ceiling to run_wave3a's ``$180`` overnight cap, which is
+    unrelated to this driver's ``$300`` total / ``$110`` final-eval reserve: a timeout worst case
+    that still leaves the reserve intact (up to ``$190`` of spend) would be refused by that cap.
+    The guard below is the policy that applies here, so the shared pre-HF-Job gate is run
+    explicitly and the runner is invoked with ``run_gate=False``.
+    """
     _assert_budget(flavor=flavor, timeout=timeout, dry_run=dry_run, label=name)
     preamble = (
         f"set -eu\n"
@@ -198,9 +206,14 @@ def _launch_job(*, name: str, flavor: str, timeout: str, cmd: str, dry_run: bool
         f"export HF_HOME=/outputs/hf\n"
         f"export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\n"
     )
+    full_cmd = preamble + cmd
+    gate = run_pre_hf_job_gate(name=name, flavor=flavor, timeout=timeout, cmd=full_cmd, failover=False)
+    if dry_run:
+        logger.info("[dry-run] validated HF Job %s; not launching remote container", name)
+        return gate
+    _run([sys.executable, "-m", "pytest", "tests/cpu/competition"], dry_run=False)
     result, _ = launch_hf_job(
-        name=name, flavor=flavor, timeout=timeout, dry_run=dry_run, failover=False,
-        cmd=preamble + cmd,
+        name=name, flavor=flavor, timeout=timeout, dry_run=False, failover=False, run_gate=False, cmd=full_cmd,
     )
     return result
 

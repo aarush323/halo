@@ -505,6 +505,104 @@ def test_gate_uses_both_base_prefixes_and_separate_general_prefix():
     assert not gate["passed"] and all(v["base"] == 3 for v in gate["kernels"].values())
 
 
+def _kernel_metrics(compile_pct, correct_pct, fast_pct, *, invalid=0):
+    return {
+        "metrics": {
+            "Compile%": compile_pct,
+            "Correct_4dist%": correct_pct,
+            "Fast(>1x)%": fast_pct,
+            "invalid_episodes": invalid,
+        }
+    }
+
+
+def _kernel_gate(base, r01, *, base_off=None):
+    """Score R01 against the best base prefix on flat general sentinels."""
+    general = {"domains": {d: {"accuracy": 1.0} for d in wave3b.SENTINEL_DOMAINS}}
+    return wave3b.evaluate_gate_reports(
+        _kernel_metrics(*base),
+        _kernel_metrics(*r01),
+        general,
+        general,
+        kernels_base_off=_kernel_metrics(*(base_off or base)),
+    )
+
+
+def test_kernel_gate_accepts_a_saturated_base_matched_within_one_point():
+    # Base already compiles >= 95% of the dev set: holding R01 to strict improvement fails it on noise.
+    gate = _kernel_gate((97.0, 40.0, 10.0), (96.5, 45.0, 10.0))
+    assert gate["passed"], gate["failures"]
+    assert gate["kernel_gate"]["compile_ok"] is True
+    assert gate["kernel_gate"]["improved_metrics"] == ["Correct_4dist%"]
+    assert gate["kernels"]["Compile%"]["beats_base"] is False
+
+
+def test_kernel_gate_still_fails_a_saturated_base_that_drops_more_than_one_point():
+    gate = _kernel_gate((97.0, 40.0, 10.0), (95.9, 45.0, 10.0))
+    assert not gate["passed"]
+    assert gate["kernel_gate"]["compile_ok"] is False
+    assert any("Compile%" in failure for failure in gate["failures"])
+
+
+def test_kernel_gate_keeps_the_strict_compile_floor_below_saturation():
+    assert _kernel_gate((80.0, 40.0, 10.0), (80.0, 45.0, 10.0))["passed"]
+    below = _kernel_gate((80.0, 40.0, 10.0), (79.5, 45.0, 10.0))
+    assert not below["passed"] and below["kernel_gate"]["compile_floor"] == 80.0
+
+
+def test_kernel_gate_needs_a_strict_quality_or_speed_gain():
+    gate = _kernel_gate((97.0, 40.0, 10.0), (97.0, 40.0, 10.0))
+    assert not gate["passed"]
+    assert gate["kernel_gate"]["compile_ok"] is True
+    assert gate["kernel_gate"]["improvement_ok"] is False
+    assert any("improved neither" in failure for failure in gate["failures"])
+    # Speed alone is enough, without any compile-rate gain.
+    assert _kernel_gate((97.0, 40.0, 10.0), (96.5, 40.0, 12.0))["passed"]
+
+
+def test_kernel_gate_still_fails_on_invalid_episodes():
+    general = {"domains": {d: {"accuracy": 1.0} for d in wave3b.SENTINEL_DOMAINS}}
+    broken = wave3b.evaluate_gate_reports(
+        _kernel_metrics(97.0, 40.0, 10.0, invalid=2),
+        _kernel_metrics(97.0, 45.0, 10.0),
+        general,
+        general,
+        kernels_base_off=_kernel_metrics(97.0, 40.0, 10.0),
+    )
+    assert not broken["passed"]
+    assert any("invalid_episodes" in failure for failure in broken["failures"])
+
+
+def test_smoke_loss_parser_never_passes_vacuously():
+    empty = wave3b.extract_loss_metrics("step 1/5 ... nothing to parse here")
+    assert empty["loss_count"] == 0 and empty["passed"] is False
+    parsed = wave3b.extract_loss_metrics("step 1: {'loss': 2.5, 'lr': 1e-4}\nstep 2: loss=2.0")
+    assert parsed["loss_count"] == 2 and parsed["passed"] is True
+    nan = wave3b.extract_loss_metrics("step 1: {'loss': nan}")
+    assert nan["all_finite"] is False and nan["passed"] is False
+
+
+def test_smoke_sft_fails_loud_when_no_loss_lines_parse(tmp_path, monkeypatch):
+    monkeypatch.setattr(wave3b, "WAVE3B_DIR", tmp_path)
+    monkeypatch.setattr(wave3b, "run_preflight_gate", lambda **kwargs: {"budget": {}})
+    monkeypatch.setattr(wave3b, "load_env", lambda: {})
+    monkeypatch.setattr(
+        wave3b, "run_hf_job", lambda **kwargs: {"status": "COMPLETED", "log_tail": "training started\n"}
+    )
+    args = wave3b.build_parser().parse_args(["smoke-sft"])
+    with pytest.raises(RuntimeError, match="no training loss lines"):
+        wave3b.cmd_smoke_sft(args)
+    assert not (tmp_path / "smoke_sft.json").exists()
+
+
+def test_eval_gate_defaults_to_six_hours_and_resumes_every_kernel_eval():
+    assert wave3b.build_parser().parse_args(["eval-gate"]).timeout == "6h"
+    command = wave3b.build_eval_gate_cmd(base_model="base", adapter_repo="model", seed=7)
+    kernel_lines = [line for line in command.splitlines() if "eval_kernels" in line]
+    assert len(kernel_lines) == 3 and all("--resume" in line for line in kernel_lines)
+    assert all("--resume" not in line for line in command.splitlines() if "eval_general.py" in line)
+
+
 def test_wave3b_launch_commands_pin_repo_mount_root():
     cfg_rel = "competition/configs/r01_sft_gemma4_lora.yaml"
     smoke_cmd = wave3b.build_smoke_sft_cmd(cfg_rel)
@@ -522,10 +620,34 @@ def test_wave4_harvest_parser_defaults_to_empty_rollouts_and_single_worker():
 def test_wave4_launch_job_sets_hf_cache_and_cuda_alloc_conf(monkeypatch):
     seen = {}
     monkeypatch.setattr(wave4, "_assert_budget", lambda **kwargs: None)
+    monkeypatch.setattr(wave4, "run_pre_hf_job_gate", lambda **kwargs: {"status": "dry_run"})
+    monkeypatch.setattr(wave4, "_run", lambda cmd, **kwargs: None)
     monkeypatch.setattr(wave4, "launch_hf_job", lambda **kwargs: (seen.update(kwargs) or {"status": "COMPLETED"}, "b"))
     wave4._launch_job(name="j", flavor="h200", timeout="1h", cmd="echo ok", dry_run=False)
     assert "export HF_HOME=/outputs/hf" in seen["cmd"]
     assert "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in seen["cmd"]
+
+
+def test_wave4_launch_job_applies_the_reserve_policy_not_the_overnight_cap(tmp_path, monkeypatch):
+    """A $40 eval with $150 already spent still leaves the $110 reserve, so it must launch.
+
+    run_wave3a's unrelated $180 overnight cap would refuse it ($150 + $40 > $180); the shared
+    pre-HF-Job gate still has to run locally first.
+    """
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text(json.dumps({"provider": "hf_jobs", "usd_est": 150.0}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(wave4, "LEDGER_PATH", ledger)
+    seen = {}
+    monkeypatch.setattr(wave4, "run_pre_hf_job_gate", lambda **kwargs: seen.update(gate=kwargs) or {"status": "dry_run"})
+    monkeypatch.setattr(wave4, "_run", lambda cmd, **kwargs: seen.update(tests=cmd))
+    monkeypatch.setattr(wave4, "launch_hf_job", lambda **kwargs: (seen.update(launch=kwargs) or {"status": "COMPLETED"}, "b"))
+
+    wave4._launch_job(name="wave4-eval-gate", flavor="h200", timeout="8h", cmd="echo eval", dry_run=False)
+    assert seen["launch"]["run_gate"] is False
+    assert seen["gate"]["name"] == "wave4-eval-gate"
+    assert "tests/cpu/competition" in seen["tests"]
+    with pytest.raises(SystemExit, match="reserve"):
+        wave4._launch_job(name="wave4-eval-gate", flavor="h200", timeout="9h", cmd="echo eval", dry_run=False)
 
 
 def test_wave4_eval_gate_catches_cumulative_general_drop_vs_base(tmp_path, monkeypatch):

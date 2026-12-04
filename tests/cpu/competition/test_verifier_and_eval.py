@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from competition import eval_kernels
 from competition.eval_general import (
     _load_model_and_tokenizer,
     extract_mcq_letter,
@@ -446,6 +447,102 @@ def test_model_loader_uses_hub_metadata_when_the_path_is_not_local(monkeypatch):
     assert recorder.calls.index("finalize") < recorder.calls.index("peft_wrap")
     assert ("image_loader", "sdpa") in recorder.calls
     assert model.adapter == "dear-basketball/gemma4-26b-cuda-lora-r01"
+
+
+def _kernel_problems(tmp_path, count):
+    """Write a problem manifest whose tasks need no reference file."""
+    rows = [
+        {"task_id": f"dev/{i}", "reference_code": f"reference {i}", "prompt_source": f"prompt {i}"}
+        for i in range(count)
+    ]
+    path = tmp_path / "dev.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+def _kernel_verdict():
+    return {
+        "compiled": True,
+        "correct": True,
+        "speedup": 1.2,
+        "error": None,
+        "memory": {"reference": {"peak_bytes": 100}, "candidate": {"peak_bytes": 50}},
+    }
+
+
+def _stub_kernel_eval(monkeypatch, verify, seen=None):
+    def fake_generate(args, tasks):
+        for task in tasks:
+            if seen is not None:
+                seen.append(task["task_id"])
+            yield task, f"candidate for {task['task_id']}"
+
+    monkeypatch.setattr(eval_kernels, "_generate_stream", fake_generate)
+    monkeypatch.setattr(eval_kernels, "verify_and_time_candidate", verify)
+
+
+def _run_eval_kernels(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["eval_kernels.py", *argv])
+    return eval_kernels.main()
+
+
+def test_kernel_eval_checkpoints_every_finished_problem(tmp_path, monkeypatch):
+    problems = _kernel_problems(tmp_path, 2)
+    output = tmp_path / "eval_kernels_r01.json"
+    verdicts = []
+
+    def verify(reference, code, **kwargs):
+        verdicts.append(code)
+        if len(verdicts) == 2:
+            raise RuntimeError("spot instance reclaimed")
+        return _kernel_verdict()
+
+    _stub_kernel_eval(monkeypatch, verify)
+    with pytest.raises(RuntimeError, match="reclaimed"):
+        _run_eval_kernels(monkeypatch, ["--problems", str(problems), "--seed", "42", "--output", str(output)])
+    checkpoint = eval_kernels.checkpoint_path(output)
+    kept = [json.loads(line) for line in checkpoint.read_text(encoding="utf-8").splitlines()]
+    assert [row["task_id"] for row in kept] == ["dev/0"]
+    assert kept[0]["compiled"] is True
+    assert not output.exists()
+
+
+def test_kernel_eval_resume_keeps_finished_rows_and_ignores_a_torn_line(tmp_path, monkeypatch):
+    problems = _kernel_problems(tmp_path, 3)
+    output = tmp_path / "eval_kernels_r01.json"
+    checkpoint = eval_kernels.checkpoint_path(output)
+    finished = {"task_id": "dev/1", "candidate_code": "kept from the interrupted run", **_kernel_verdict()}
+    checkpoint.write_text(
+        json.dumps(finished) + "\n" + '{"task_id": "dev/2", "compiled": tr', encoding="utf-8"
+    )
+    seen = []
+    _stub_kernel_eval(monkeypatch, lambda reference, code, **kwargs: _kernel_verdict(), seen)
+
+    assert _run_eval_kernels(
+        monkeypatch, ["--problems", str(problems), "--seed", "7", "--output", str(output)]
+    ) == 0
+    assert seen == ["dev/0", "dev/2"]
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert [row["task_id"] for row in report["tasks"]] == ["dev/0", "dev/1", "dev/2"]
+    assert report["tasks"][1]["candidate_code"] == "kept from the interrupted run"
+    assert report["metrics"]["tasks"] == 3
+    assert "resume" not in report["settings"]
+    assert not checkpoint.exists()
+
+
+def test_kernel_eval_resume_flag_without_a_checkpoint_runs_every_problem(tmp_path, monkeypatch):
+    problems = _kernel_problems(tmp_path, 3)
+    output = tmp_path / "eval_kernels_base.json"
+    seen = []
+    _stub_kernel_eval(monkeypatch, lambda reference, code, **kwargs: _kernel_verdict(), seen)
+
+    assert _run_eval_kernels(
+        monkeypatch,
+        ["--problems", str(problems), "--seed", "7", "--resume", "--output", str(output)],
+    ) == 0
+    assert seen == ["dev/0", "dev/1", "dev/2"]
+    assert json.loads(output.read_text(encoding="utf-8"))["metrics"]["tasks"] == 3
+    assert not eval_kernels.checkpoint_path(output).exists()
 
 
 if __name__ == "__main__":
