@@ -63,7 +63,8 @@ QUALITY_METRICS: tuple[str, ...] = ("Correct_4dist%", "Fast(>1x)%")
 # The Gemma-4 26B-A4B snapshot is 44.8 GB; the rest covers the datasets cache and a second revision.
 LOCAL_HF_HOME_MIN_FREE_GB = 120
 
-_LOSS_RE = re.compile(r"""(?:['"]loss['"]\s*:\s*|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I)
+# Halo's trainer logs each scalar as a quoted string ({'loss': '2.215'}), so the value may sit inside quotes.
+_LOSS_RE = re.compile(r"""(?:['"]loss['"]\s*:\s*['"]?|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I)
 _TIMEOUT_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.I)
 
 

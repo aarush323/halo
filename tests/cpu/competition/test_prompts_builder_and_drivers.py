@@ -609,6 +609,11 @@ def test_smoke_loss_parser_never_passes_vacuously():
     assert parsed["loss_count"] == 2 and parsed["passed"] is True
     nan = wave3b.extract_loss_metrics("step 1: {'loss': nan}")
     assert nan["all_finite"] is False and nan["passed"] is False
+    # The line format of smoke job 6b1296ccaacec45606160a55; train_loss is the run mean, not a step.
+    halo = wave3b.extract_loss_metrics(
+        "{'loss': '2.215', 'grad_norm': '19.09'}\n{'loss': '0.9987', 'grad_norm': '7.893'}\n{'train_loss': '1.729'}"
+    )
+    assert (halo["loss_count"], halo["first_loss"], halo["last_loss"]) == (2, 2.215, 0.9987) and halo["passed"]
 
 
 def test_smoke_sft_fails_loud_when_no_loss_lines_parse(tmp_path, monkeypatch):
