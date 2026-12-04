@@ -603,7 +603,7 @@ def score_tool_item(
 # ---------------------------------------------------------------------------
 
 
-def _exact_mcnemar_pvalue(improved: int, regressed: int) -> float:
+def exact_mcnemar_pvalue(improved: int, regressed: int) -> float:
     n = improved + regressed
     if n == 0:
         return 1.0
@@ -699,7 +699,7 @@ def compute_paired_diff(
             "improved": improved,
             "regressed": regressed,
             "unchanged": unchanged,
-            "mcnemar_p": round(_exact_mcnemar_pvalue(improved, regressed), 6),
+            "mcnemar_p": round(exact_mcnemar_pvalue(improved, regressed), 6),
         }
 
     base_mean = baseline_report.get("overall_mean", 0.0)
@@ -712,7 +712,7 @@ def compute_paired_diff(
         "improved": total_improved,
         "regressed": total_regressed,
         "unchanged": total_unchanged,
-        "mcnemar_p": round(_exact_mcnemar_pvalue(total_improved, total_regressed), 6),
+        "mcnemar_p": round(exact_mcnemar_pvalue(total_improved, total_regressed), 6),
         "domains": per_domain_diff,
     }
 

@@ -529,7 +529,7 @@ def test_gate_uses_both_base_prefixes_and_separate_general_prefix():
             assert "--enable-thinking false" in line and "sentinels_select.jsonl" in line
     def metrics(value):
         return {"metrics": dict.fromkeys(wave3b.KERNEL_GATE_METRICS, value)}
-    general = {"domains": {d: {"accuracy": 1} for d in wave3b.SENTINEL_DOMAINS}}
+    general = {"domains": {d: {"accuracy": 1, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
     gate = wave3b.evaluate_gate_reports(metrics(1), metrics(2), general, general, kernels_base_off=metrics(3))
     assert not gate["passed"] and all(v["base"] == 3 for v in gate["kernels"].values())
 
@@ -547,7 +547,7 @@ def _kernel_metrics(compile_pct, correct_pct, fast_pct, *, invalid=0):
 
 def _kernel_gate(base, r01, *, base_off=None):
     """Score R01 against the best base prefix on flat general sentinels."""
-    general = {"domains": {d: {"accuracy": 1.0} for d in wave3b.SENTINEL_DOMAINS}}
+    general = {"domains": {d: {"accuracy": 1.0, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
     return wave3b.evaluate_gate_reports(
         _kernel_metrics(*base),
         _kernel_metrics(*r01),
@@ -555,6 +555,36 @@ def _kernel_gate(base, r01, *, base_off=None):
         general,
         kernels_base_off=_kernel_metrics(*(base_off or base)),
     )
+
+
+@pytest.mark.parametrize("r01_correct, passed", [(29, True), (28, False)])
+def test_sentinel_limit_is_one_item_when_three_points_is_finer_than_an_item(r01_correct, passed):
+    def general(correct):
+        return {"domains": {d: {"accuracy": correct / 30, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
+
+    kernels = _kernel_metrics(50, 10, 5)
+    r01 = _kernel_metrics(50, 20, 5)
+    gate = wave3b.evaluate_gate_reports(kernels, r01, general(30), general(r01_correct), kernels_base_off=kernels)
+    assert all(check["max_drop_pp"] == pytest.approx(100 / 30, abs=1e-3) for check in gate["sentinels"].values())
+    assert gate["passed"] is passed
+
+
+def test_kernel_gate_reports_a_paired_test_against_the_stronger_base_run():
+    def run(correct_pct, rows):
+        return {**_kernel_metrics(50, correct_pct, 0), "tasks": rows}
+
+    def row(task, correct, speedup=0.5, invalid=False):
+        return {"task_id": task, "correct": correct, "speedup": speedup, "EPISODE_INVALID": invalid}
+
+    weak = run(0, [row(t, False) for t in "abcd"])
+    strong = run(50, [row("a", True), row("b", True), row("c", False), row("d", False)])
+    r01 = run(75, [row("a", True), row("b", False), row("c", True, 1.5), row("d", True, 2.0, invalid=True)])
+    gate = wave3b.evaluate_gate_reports(weak, r01, *[{"domains": {}}] * 2, kernels_base_off=strong)
+    correct = gate["kernels"]["Correct_4dist%"]["paired"]
+    # The invalid episode counts as no pass, as summarize counts it.
+    assert correct == {"base_run": "base_think_off", "tasks": 4, "improved": 1, "regressed": 1,
+                       "mcnemar_p": 1.0, "significant": False}
+    assert gate["kernels"]["Fast(>1x)%"]["paired"]["improved"] == 1
 
 
 def test_kernel_gate_accepts_a_saturated_base_matched_within_one_point():
@@ -590,7 +620,7 @@ def test_kernel_gate_needs_a_strict_quality_or_speed_gain():
 
 
 def test_kernel_gate_still_fails_on_invalid_episodes():
-    general = {"domains": {d: {"accuracy": 1.0} for d in wave3b.SENTINEL_DOMAINS}}
+    general = {"domains": {d: {"accuracy": 1.0, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
     broken = wave3b.evaluate_gate_reports(
         _kernel_metrics(97.0, 40.0, 10.0, invalid=2),
         _kernel_metrics(97.0, 45.0, 10.0),

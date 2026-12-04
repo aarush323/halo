@@ -22,9 +22,11 @@ import yaml
 from huggingface_hub import HfApi
 
 if __package__:
+    from ..eval_general import exact_mcnemar_pvalue
     from ..infra.env_utils import ROOT, RUNS, append_ledger, load_env
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from eval_general import exact_mcnemar_pvalue
     from infra.env_utils import ROOT, RUNS, append_ledger, load_env
 
 WAVE3B_DIR = RUNS / "wave3b"
@@ -388,6 +390,30 @@ def pull_eval_reports(*, bucket: str, token: str, local_dir: Path, sentinel_spli
     return {key: local_dir / fname for key, fname in names.items()}
 
 
+def _task_correct(row: dict[str, Any]) -> bool:
+    return bool(row.get("correct")) and not row.get("EPISODE_INVALID")
+
+
+def _task_faster(row: dict[str, Any]) -> bool:
+    """Counted as ``eval_kernels.summarize`` counts ``Fast(>1x)%``: correct, timed without error, above 1x."""
+    return _task_correct(row) and not row.get("error") and float(row.get("speedup") or 0) > 1
+
+
+_TASK_PASSES = {"Correct_4dist%": _task_correct, "Fast(>1x)%": _task_faster}
+
+
+def paired_task_test(base_rows: list[dict[str, Any]], r01_rows: list[dict[str, Any]], passes) -> dict[str, Any]:
+    """Exact McNemar test over the tasks both runs scored: how many R01 newly passes and newly fails."""
+    base = {row["task_id"]: passes(row) for row in base_rows}
+    r01 = {row["task_id"]: passes(row) for row in r01_rows}
+    shared = base.keys() & r01.keys()
+    improved = sum(r01[t] and not base[t] for t in shared)
+    regressed = sum(base[t] and not r01[t] for t in shared)
+    p_value = exact_mcnemar_pvalue(improved, regressed)
+    return {"tasks": len(shared), "improved": improved, "regressed": regressed, "mcnemar_p": round(p_value, 6),
+            "significant": p_value < 0.05}
+
+
 def evaluate_gate_reports(
     kernels_base: dict[str, Any],
     kernels_r01: dict[str, Any],
@@ -415,6 +441,13 @@ def evaluate_gate_reports(
         delta = round(r_val - b_val, 4)
         beats = r_val > b_val
         kernel_checks[metric] = {"base": b_val, "r01": r_val, "delta": delta, "beats_base": beats}
+    for metric in QUALITY_METRICS:
+        # Reported, not gated: one sample per task leaves a one-task margin inside the noise.
+        stronger = kernels_base if float(base_k[metric]) >= float(off_k[metric]) else kernels_base_off
+        kernel_checks[metric]["paired"] = {
+            "base_run": "base" if stronger is kernels_base else "base_think_off",
+            **paired_task_test(stronger.get("tasks", []), kernels_r01.get("tasks", []), _TASK_PASSES[metric]),
+        }
 
     # A saturated base compile rate is not a fair comparison point: once the base already compiles
     # >= 95% of the dev set, holding R01 to strict improvement fails it on measurement noise. Require
@@ -461,16 +494,24 @@ def evaluate_gate_reports(
         b_acc = float(base_domains[domain]["accuracy"])
         r_acc = float(r01_domains[domain]["accuracy"])
         drop_pp = round((b_acc - r_acc) * 100.0, 4)
-        within_limit = drop_pp <= max_drop_pp
+        # Below one item the limit cannot be met by anything but a tie, so one item is the finest limit.
+        count = min(int(base_domains[domain]["count"]), int(r01_domains[domain]["count"]))
+        limit_pp = round(max(max_drop_pp, 100.0 / count), 4)
+        within_limit = drop_pp <= limit_pp + 1e-9
+        paired = general_r01.get("baseline_diff", {}).get("domains", {}).get(domain, {})
         sentinel_checks[domain] = {
             "base_accuracy": b_acc,
             "r01_accuracy": r_acc,
             "drop_pp": drop_pp,
-            "max_drop_pp": max_drop_pp,
+            "max_drop_pp": limit_pp,
+            "count": count,
+            "improved": paired.get("improved"),
+            "regressed": paired.get("regressed"),
+            "mcnemar_p": paired.get("mcnemar_p"),
             "passed": within_limit,
         }
         if not within_limit:
-            failures.append(f"sentinel {domain}: drop={drop_pp:.2f}pp > {max_drop_pp:.2f}pp")
+            failures.append(f"sentinel {domain}: drop={drop_pp:.2f}pp > {limit_pp:.2f}pp")
 
     passed = not failures
     return {
