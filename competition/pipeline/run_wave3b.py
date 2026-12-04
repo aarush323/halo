@@ -38,6 +38,7 @@ BASE_MODEL = "google/gemma-4-26B-A4B-it"
 DEFAULT_ADAPTER_REPO = "dear-basketball/gemma4-26b-cuda-lora-r01"
 DEFAULT_BUCKET = "prathameshk421/halo-runs"
 REPO_MOUNT_SPEC = ".:/workspace/repo_src:ro"
+REPO_MOUNT_DST = "/workspace/repo_src"
 WAVE3B_INPUTS_PREFIX = "wave3b_inputs"
 WAVE3B_OUTPUTS_PREFIX = "wave3b"
 
@@ -448,7 +449,7 @@ def build_smoke_sft_cmd(config_rel: str) -> str:
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
             "export HF_HOME=/outputs/hf",
             (
-                f"halo launch sft {shlex.quote(config_rel)} --nproc 2 -- "
+                f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- "
                 "--max_steps=5 --save_strategy=no --eval_strategy=no "
                 "--output_dir=/outputs/r01-sft-smoke --report_to=none --dataloader_num_workers=2"
             ),
@@ -463,7 +464,7 @@ def build_train_sft_cmd(config_rel: str, adapter_repo: str) -> str:
             "set -euo pipefail",
             "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
             "export HF_HOME=/outputs/hf",
-            f"halo launch sft {shlex.quote(config_rel)} --nproc 2 -- --dataloader_num_workers=2",
+            f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- --dataloader_num_workers=2",
             f"hf upload {shlex.quote(adapter_repo)} /outputs/r01-sft . --repo-type model --private",
         ]
     )

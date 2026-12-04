@@ -505,5 +505,13 @@ def test_gate_uses_both_base_prefixes_and_separate_general_prefix():
     assert not gate["passed"] and all(v["base"] == 3 for v in gate["kernels"].values())
 
 
+def test_wave3b_launch_commands_pin_repo_mount_root():
+    cfg_rel = "competition/configs/r01_sft_gemma4_lora.yaml"
+    smoke_cmd = wave3b.build_smoke_sft_cmd(cfg_rel)
+    train_cmd = wave3b.build_train_sft_cmd(cfg_rel, "org/repo")
+    assert "--root /workspace/repo_src" in smoke_cmd
+    assert "--root /workspace/repo_src" in train_cmd
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
