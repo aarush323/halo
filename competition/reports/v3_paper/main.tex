@@ -470,6 +470,10 @@ not test it.
         seed sweep we ran is on ComputeEval, reported above.
   \item The correctness gain has $p=0.052$ with an interval of $+0.5$ to $+11.2$ points, so it does not
         reach the 0.05 level at $n=197$.
+  \item Under the official KernelBench prompt, on our 48-task dev set, the base model scores 30 correct
+        and v3 scores 27 ($p=0.549$). Under our prompt on the same tasks, the base scores 8 and v3 scores
+        10. The two settings also use different code extractors, and we did not run either change alone,
+        so we cannot say which one causes the difference.
   \item Level 1 correctness does not change; the whole net gain is on Level 2.
   \item The correct-only geometric-mean speedup falls from 0.54 to 0.38.
   \item Of the 254 training rows, 212 were timed on an L4 or T4, not on the H200 used for evaluation.
