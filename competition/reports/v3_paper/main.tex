@@ -40,9 +40,10 @@ points ($p=9.0\bx10^{-8}$). Kernels correct on all four input scalings rise from
 percentage format, the compile rate moves from \best{22.8\% to 47.2\%} ($+24.4$ points) and the correct
 rate from \best{5.6\% to 11.2\%}. Kernels faster than PyTorch rise from 5 to 9 ($+80\%$), and those
 above $1.5\bx$ from 2 to 4 ($+100\%$). Level 2 carries the gain: compiled kernels rise $+200\%$ (13 to
-39) and correct kernels $+157\%$ (7 to 18). On a fixed 24-problem NVIDIA ComputeEval subset, passed
-problems rise from 11 to 14, \best{$+27.3\%$} in relative terms or \best{$+12.5$ points} (45.8\% to
-58.3\%). General capability is retained at \best{98.3\%} (118 of 120 held-out items).\smallskip
+39) and correct kernels $+157\%$ (7 to 18). On a fixed 24-problem NVIDIA ComputeEval subset, three seeds
+show no reliable gain: passed problems are 11, 11 and 12 for the base against 14, 11 and 7 for v3 (mean
+11.33 against 10.67), and none of the per-seed differences is significant. General capability is retained
+at \best{98.3\%} (118 of 120 held-out items).\smallskip
 
 \noindent A doubling is worth reporting only if a passing kernel means what it says. KernelBench-Verified
 documents that generated kernels can pass a finite correctness check while remaining wrong, so we also
@@ -292,7 +293,8 @@ format. Paired outcomes use McNemar's test \cite{mcnemar} with a 95\% confidence
 difference.
 
 A second check uses a fixed 24-problem subset of NVIDIA ComputeEval \cite{ce} (1 easy, 15 medium, 8 hard),
-with thinking enabled for both arms. It is a small fixed set, and we say so wherever we quote it.
+with thinking enabled for both arms and three seeds (42, 43, 44). It is a small fixed set, and we say so
+wherever we quote it.
 
 \section{Results}
 
@@ -386,38 +388,39 @@ clearest remaining gap in the recipe, and we would rather show it than round it 
 \end{figure}
 
 \subsection{NVIDIA ComputeEval}
-On the fixed 24-problem subset, passed problems rise from 11 to 14, which is $+27.3\%$ in relative terms
-and $+12.5$ points, taking the pass rate from 45.8\% to 58.3\%. Compiled rises from 14 to 15 ($+7.1\%$,
-$+4.2$ points) and extracted code from 17 to 20 ($+17.6\%$). In paired counts, 5 problems improved and 2
-regressed on the pass metric ($p=0.453$), and 4 against 3 on compile ($p=1.0$).
-
-With 24 problems, a three-problem move is $+12.5$ points and a single
-problem is worth $4.2$ points. The set is fixed and identical for both arms, and it points in the same
-direction as the 197-task benchmark. We present it as consistent direction on a small set rather than as a
-benchmark score, and the paper's claim rests on the 197-task result.
+On the fixed 24-problem subset we ran three seeds (42, 43, 44), both arms with thinking on, one sample per
+problem, temperature $0.2$ and top-$p$ $0.95$. Table~\ref{tab:ce} gives the per-seed counts. The base passes
+11, 11 and 12 problems (mean 11.33, sd 0.58); v3 passes 14, 11 and 7 (mean 10.67, sd 3.51). The first seed's
+gain does not reproduce. On seed 44 v3 ends without an extractable file on 11 of 24 problems against 7 for
+the base, and the pooled per-task outcomes over the three seeds are 10 improved against 12 regressed. None
+of the per-seed differences is significant ($p=0.45$, $1.0$ and $0.18$); with 24 problems one problem is
+worth 4.2 points, so the set can only resolve large effects. We report the three-seed result as a negative
+result and the paper's claim rests on the 197-task benchmark.
 
 \begin{table}[t]
   \centering
   \footnotesize
   \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{lcccccc}
+  \begin{tabular}{lccccccc}
     \toprule
-    Metric & Base & v3 & Abs & Rel & Rate \\
+    Seed & Extracted B & V & Compiled B & V & Passed B & V & p (passed) \\
     \midrule
-    Code extracted & 17 & 20 & $+3$ & $+17.6\%$ & 70.8\% to 83.3\% \\
-    Compiled       & 14 & 15 & $+1$ & $+7.1\%$  & 58.3\% to 62.5\% \\
-    Passed         & 11 & 14 & $+3$ & $\best{+27.3\%}$ & \best{45.8\% to 58.3\%} \\
+    42   & 17 & 20 & 14 & 15 & 11 & 14 & 0.453 \\
+    43   & 15 & 16 & 13 & 14 & 11 & 11 & 1.000 \\
+    44   & 17 & 13 & 14 & 9  & 12 & 7  & 0.180 \\
+    Mean & 16.33 & 16.33 & 13.67 & 12.67 & 11.33 & 10.67 & -- \\
     \bottomrule
   \end{tabular}
-  \caption{NVIDIA ComputeEval, fixed subset of 24 problems, with thinking enabled for both arms.
-  Source: \texttt{v3-ck127-full24/report.json}.}
+  \caption{NVIDIA ComputeEval, fixed subset of 24 problems, three seeds, thinking enabled for both arms.
+  Source: \texttt{competition/artifacts/compute\_eval/report.json}.}
   \label{tab:ce}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.9\columnwidth]{fig_computeval.pdf}
-  \caption{ComputeEval, fixed 24 problems (1 easy, 15 medium, 8 hard). Passed $+27\%$, or $+12.5$ points.}
+  \caption{ComputeEval, fixed 24 problems (1 easy, 15 medium, 8 hard). Passed per seed; the adapter's
+  seed-42 gain does not reproduce and its spread is wider.}
   \label{fig:ce}
 \end{figure}
 
@@ -503,7 +506,8 @@ These numbers are useful only with the caveats attached.
   \item The geometric-mean speedup over the correct kernels falls, from 0.54 to 0.38, because v3 solves
         harder tasks that are individually slower. The fast-tier counts rise and the geomean ratio does
         not; both statements are true, and we report both.
-  \item ComputeEval is 24 problems, where one problem is worth 4.2 points.
+  \item ComputeEval is 24 problems, where one problem is worth 4.2 points. Three seeds show no reliable
+        gain (passed 11.33 against 10.67 on average, wide spread, more no-code endings at seed 44).
   \item The 254 training rows come from one model family plus two minority teachers, so the recipe is
         demonstrated for Gemma 4 at 26B and not yet for other families.
 \end{itemize}

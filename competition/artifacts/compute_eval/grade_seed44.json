@@ -1,0 +1,909 @@
+{
+  "candidates": 48,
+  "compiled": 23,
+  "passed": 19,
+  "isolation": {
+    "uid": 65534,
+    "env": "allowlist",
+    "workdir": "/tmp/compute-eval-grade"
+  },
+  "baseline": {
+    "tasks": 24,
+    "compiled": 24,
+    "passed": 24,
+    "rows": [
+      {
+        "task_id": "CUDA/104",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/105",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/110",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/118",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/119",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/123",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/137",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/139",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/14",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/147",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/168",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/173",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/189",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/190",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/193",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/195",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/204",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/212",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/219",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/224",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/229",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/28",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/91",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      },
+      {
+        "task_id": "CUDA/92",
+        "compiled": true,
+        "passed": true,
+        "reason": "pass"
+      }
+    ]
+  },
+  "note": "build/test commands and captured output are omitted: NVIDIA Evaluation Dataset License",
+  "rows": [
+    {
+      "task_id": "CUDA/104",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "easy",
+      "extracted": true,
+      "compiled": true,
+      "passed": false,
+      "reason": "test",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.479
+      },
+      "test": {
+        "returncode": -6,
+        "timed_out": false,
+        "elapsed_s": 8.529
+      }
+    },
+    {
+      "task_id": "CUDA/195",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/139",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/219",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.446
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.353
+      }
+    },
+    {
+      "task_id": "CUDA/92",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.011
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.458
+      }
+    },
+    {
+      "task_id": "CUDA/190",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.104
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 15.03
+      }
+    },
+    {
+      "task_id": "CUDA/91",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.474
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.325
+      }
+    },
+    {
+      "task_id": "CUDA/229",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.146
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.336
+      }
+    },
+    {
+      "task_id": "CUDA/212",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.192
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.313
+      }
+    },
+    {
+      "task_id": "CUDA/14",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.442
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.082
+      }
+    },
+    {
+      "task_id": "CUDA/28",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.681
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.301
+      }
+    },
+    {
+      "task_id": "CUDA/137",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 3.603
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.456
+      }
+    },
+    {
+      "task_id": "CUDA/224",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.196
+      }
+    },
+    {
+      "task_id": "CUDA/118",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.432
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.543
+      }
+    },
+    {
+      "task_id": "CUDA/105",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.192
+      }
+    },
+    {
+      "task_id": "CUDA/110",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.492
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.453
+      }
+    },
+    {
+      "task_id": "CUDA/189",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/147",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.065
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.316
+      }
+    },
+    {
+      "task_id": "CUDA/123",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/119",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/193",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/173",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.395
+      }
+    },
+    {
+      "task_id": "CUDA/168",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/204",
+      "arm": "base",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": true,
+      "passed": false,
+      "reason": "test",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.083
+      },
+      "test": {
+        "returncode": -6,
+        "timed_out": false,
+        "elapsed_s": 45.991
+      }
+    },
+    {
+      "task_id": "CUDA/104",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "easy",
+      "extracted": true,
+      "compiled": true,
+      "passed": false,
+      "reason": "test",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.432
+      },
+      "test": {
+        "returncode": -6,
+        "timed_out": false,
+        "elapsed_s": 8.084
+      }
+    },
+    {
+      "task_id": "CUDA/195",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/139",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.479
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.338
+      }
+    },
+    {
+      "task_id": "CUDA/219",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/92",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.954
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.296
+      }
+    },
+    {
+      "task_id": "CUDA/190",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.055
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 15.395
+      }
+    },
+    {
+      "task_id": "CUDA/91",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.427
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.32
+      }
+    },
+    {
+      "task_id": "CUDA/229",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/212",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.183
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.395
+      }
+    },
+    {
+      "task_id": "CUDA/14",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": false,
+      "reason": "test",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.428
+      },
+      "test": {
+        "returncode": null,
+        "timed_out": true,
+        "elapsed_s": 60.213
+      }
+    },
+    {
+      "task_id": "CUDA/28",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/137",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/224",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.191
+      }
+    },
+    {
+      "task_id": "CUDA/118",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 1.435
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.423
+      }
+    },
+    {
+      "task_id": "CUDA/105",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/110",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "medium",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/189",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/147",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/123",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.923
+      }
+    },
+    {
+      "task_id": "CUDA/119",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 2,
+        "timed_out": false,
+        "elapsed_s": 0.953
+      }
+    },
+    {
+      "task_id": "CUDA/193",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    },
+    {
+      "task_id": "CUDA/173",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": false,
+      "passed": false,
+      "reason": "compile",
+      "build": {
+        "returncode": 255,
+        "timed_out": false,
+        "elapsed_s": 0.846
+      }
+    },
+    {
+      "task_id": "CUDA/168",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": true,
+      "compiled": true,
+      "passed": true,
+      "reason": "pass",
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 2.053
+      },
+      "test": {
+        "returncode": 0,
+        "timed_out": false,
+        "elapsed_s": 0.559
+      }
+    },
+    {
+      "task_id": "CUDA/204",
+      "arm": "v3",
+      "enable_thinking": true,
+      "difficulty": "hard",
+      "extracted": false,
+      "compiled": false,
+      "passed": false,
+      "reason": "no_file"
+    }
+  ]
+}

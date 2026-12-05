@@ -1,44 +1,229 @@
 {
-  "tag": "v3-ck127-full24",
+  "tag": "v3-ck127-full24-seeds-42-43-44",
   "problems": 24,
-  "arms": {
-    "base_think_on": {
-      "tasks": 24,
-      "extracted": 17,
-      "compiled": 14,
-      "passed": 11,
-      "compiled_pct": 58.33,
-      "passed_pct": 45.83
+  "settings": {
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "temperature": 0.2,
+    "top_p": 0.95,
+    "max_new_tokens": 24576,
+    "max_model_len": 40960,
+    "thinking": true,
+    "samples_per_problem": 1,
+    "dataset": "nvidia/compute-eval",
+    "revision": "60301f090273ee64967105ebb2eb5bad0aed3595"
+  },
+  "seeds": {
+    "42": {
+      "grade": "competition/artifacts/compute_eval/grade.json",
+      "arms": {
+        "base_think_on": {
+          "tasks": 24,
+          "extracted": 17,
+          "compiled": 14,
+          "passed": 11,
+          "compiled_pct": 58.33,
+          "passed_pct": 45.83
+        },
+        "v3_think_on": {
+          "tasks": 24,
+          "extracted": 20,
+          "compiled": 15,
+          "passed": 14,
+          "compiled_pct": 62.5,
+          "passed_pct": 58.33
+        }
+      },
+      "comparisons": [
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "compiled",
+          "tasks": 24,
+          "improved": 4,
+          "regressed": 3,
+          "mcnemar_p": 1.0,
+          "significant": false
+        },
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "passed",
+          "tasks": 24,
+          "improved": 5,
+          "regressed": 2,
+          "mcnemar_p": 0.453125,
+          "significant": false
+        }
+      ]
     },
-    "v3_think_on": {
-      "tasks": 24,
-      "extracted": 20,
-      "compiled": 15,
-      "passed": 14,
-      "compiled_pct": 62.5,
-      "passed_pct": 58.33
+    "43": {
+      "grade": "competition/artifacts/compute_eval/grade_seed43.json",
+      "arms": {
+        "base_think_on": {
+          "tasks": 24,
+          "extracted": 15,
+          "compiled": 13,
+          "passed": 11,
+          "compiled_pct": 54.17,
+          "passed_pct": 45.83
+        },
+        "v3_think_on": {
+          "tasks": 24,
+          "extracted": 16,
+          "compiled": 14,
+          "passed": 11,
+          "compiled_pct": 58.33,
+          "passed_pct": 45.83
+        }
+      },
+      "comparisons": [
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "compiled",
+          "tasks": 24,
+          "improved": 4,
+          "regressed": 3,
+          "mcnemar_p": 1.0,
+          "significant": false
+        },
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "passed",
+          "tasks": 24,
+          "improved": 3,
+          "regressed": 3,
+          "mcnemar_p": 1.0,
+          "significant": false
+        }
+      ]
+    },
+    "44": {
+      "grade": "competition/artifacts/compute_eval/grade_seed44.json",
+      "arms": {
+        "base_think_on": {
+          "tasks": 24,
+          "extracted": 17,
+          "compiled": 14,
+          "passed": 12,
+          "compiled_pct": 58.33,
+          "passed_pct": 50.0
+        },
+        "v3_think_on": {
+          "tasks": 24,
+          "extracted": 13,
+          "compiled": 9,
+          "passed": 7,
+          "compiled_pct": 37.5,
+          "passed_pct": 29.17
+        }
+      },
+      "comparisons": [
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "compiled",
+          "tasks": 24,
+          "improved": 2,
+          "regressed": 7,
+          "mcnemar_p": 0.179688,
+          "significant": false
+        },
+        {
+          "left": "base_think_on",
+          "right": "v3_think_on",
+          "field": "passed",
+          "tasks": 24,
+          "improved": 2,
+          "regressed": 7,
+          "mcnemar_p": 0.179688,
+          "significant": false
+        }
+      ]
     }
   },
-  "comparisons": [
-    {
-      "left": "base_think_on",
-      "right": "v3_think_on",
-      "field": "compiled",
-      "tasks": 24,
-      "improved": 4,
-      "regressed": 3,
-      "mcnemar_p": 1.0,
-      "significant": false
+  "summary": {
+    "extracted": {
+      "base_think_on": {
+        "values": [
+          17,
+          15,
+          17
+        ],
+        "mean": 16.33,
+        "sd": 1.15,
+        "min": 15,
+        "max": 17
+      },
+      "v3_think_on": {
+        "values": [
+          20,
+          16,
+          13
+        ],
+        "mean": 16.33,
+        "sd": 3.51,
+        "min": 13,
+        "max": 20
+      }
     },
-    {
-      "left": "base_think_on",
-      "right": "v3_think_on",
-      "field": "passed",
-      "tasks": 24,
-      "improved": 5,
-      "regressed": 2,
-      "mcnemar_p": 0.453125,
-      "significant": false
+    "compiled": {
+      "base_think_on": {
+        "values": [
+          14,
+          13,
+          14
+        ],
+        "mean": 13.67,
+        "sd": 0.58,
+        "min": 13,
+        "max": 14
+      },
+      "v3_think_on": {
+        "values": [
+          15,
+          14,
+          9
+        ],
+        "mean": 12.67,
+        "sd": 3.21,
+        "min": 9,
+        "max": 15
+      }
+    },
+    "passed": {
+      "base_think_on": {
+        "values": [
+          11,
+          11,
+          12
+        ],
+        "mean": 11.33,
+        "sd": 0.58,
+        "min": 11,
+        "max": 12
+      },
+      "v3_think_on": {
+        "values": [
+          14,
+          11,
+          7
+        ],
+        "mean": 10.67,
+        "sd": 3.51,
+        "min": 7,
+        "max": 14
+      }
     }
+  },
+  "built_from": [
+    "competition/artifacts/compute_eval/grade.json",
+    "competition/artifacts/compute_eval/grade_seed43.json",
+    "competition/artifacts/compute_eval/grade_seed44.json"
   ]
 }

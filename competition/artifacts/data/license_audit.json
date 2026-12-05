@@ -1,0 +1,1452 @@
+{
+  "dataset": "nvidia/compute-eval",
+  "revision": "60301f090273ee64967105ebb2eb5bad0aed3595",
+  "documents": 72,
+  "run_length_bar": 40,
+  "files_scanned": 130,
+  "files_with_exact_copy_or_run_at_bar": [],
+  "strongest": [
+    {
+      "path": "competition/artifacts/data/fix-candidates.jsonl",
+      "containment": 0.2545,
+      "pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/v3-tail1.json",
+      "containment": 0.252,
+      "pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/v3-tail2.json",
+      "containment": 0.252,
+      "pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "runs/wave3b/rft/v3_train.jsonl",
+      "containment": 0.2485,
+      "pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/base-tail1.json",
+      "containment": 0.2439,
+      "pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "competition/artifacts/compute_eval/grade.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0014,
+      "max_pair": [
+        "CUDA/219",
+        "test"
+      ]
+    },
+    {
+      "path": "competition/artifacts/compute_eval/grade_seed43.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0015,
+      "max_pair": [
+        "CUDA/219",
+        "test"
+      ]
+    },
+    {
+      "path": "competition/artifacts/compute_eval/grade_seed44.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0015,
+      "max_pair": [
+        "CUDA/219",
+        "test"
+      ]
+    },
+    {
+      "path": "competition/artifacts/compute_eval/report.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.005,
+      "max_pair": [
+        "CUDA/104",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/data/colab/t31.grade.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2033,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/data/colab/t31fix.grade.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1284,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/data/colab/xcheck.grade.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2424,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/data/fix-candidates.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/data/license_audit.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/data/overlap_audit.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/data/t31-candidates.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2033,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/base/eval_general_base.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0115,
+      "max_pair": [
+        "CUDA/204",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/base/eval_kernels_base.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2358,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/base/eval_kernels_base_think_off.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1951,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/ck127/general.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0115,
+      "max_pair": [
+        "CUDA/204",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/ck127/kernels.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2033,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/ck127/paired.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/dev48/ck254/general.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0115,
+      "max_pair": [
+        "CUDA/204",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/ck254/kernels.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2358,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/ck254/paired.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/dev48/kbprompt/base/kernels-fixgrader.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2121,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/dev48/kbprompt/v3/kernels-fixgrader.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2182,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/jobs.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.017,
+      "max_pair": [
+        "CUDA/28",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/base-tail1.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2439,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/base-tail2.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2276,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/base-verify.log",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/kb197/comparison.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0038,
+      "max_pair": [
+        "CUDA/105",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/v3-tail1.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.252,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/v3-tail2.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.252,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "competition/artifacts/kb197/v3-verify.log",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/training/HANDOFF.md",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/training/decision_before_training.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/training/training.log",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0082,
+      "max_pair": [
+        "CUDA/229",
+        "prompt"
+      ]
+    },
+    {
+      "path": "competition/artifacts/training/v3_dropped.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "competition/artifacts/training/v3_launch_report.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.001,
+      "max_pair": [
+        "CUDA/219",
+        "test"
+      ]
+    },
+    {
+      "path": "runs/wave3b/rft/v3_train.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.2485,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/README.md",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0,
+      "max_pair": null
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/30a55173-e904-458d-9931-a9e4bbefbd7e.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0189,
+      "max_pair": [
+        "CUDA/224",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/35581e04-29fa-42f5-a6b2-f9278add6896.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0189,
+      "max_pair": [
+        "CUDA/224",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/36fddc1c-6377-4536-b14d-cde87a075496.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/3d340279-aa5a-4768-b7b3-2b51f3064604/subagents/agent-a4225315460bed7b8.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/3d340279-aa5a-4768-b7b3-2b51f3064604.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0894,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/5764713e-b5ff-45a2-9ecd-f60402b3fc2b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/6ce71a4d-3d64-4a48-bd89-375d37b256af.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/73433b52-6f3a-4189-bdf4-f37d7b2fc619.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0182,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/76337e81-8329-4643-8f4d-efa85442154f.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0813,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/82b54dc8-8404-43ae-97e6-875be4868f66.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/85b69673-4fd8-4355-b658-d47d836aa05f/subagents/agent-a268d73c3f2affd33.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/85b69673-4fd8-4355-b658-d47d836aa05f.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/9d9c4849-eed2-4609-a4de-a8dde63a33de.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0407,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/9fa1656d-7bd3-4b54-92cd-1e9e44a9e8dc.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0667,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/a55cb93b-35bc-4976-9189-4dbdf5b6fd21.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0556,
+      "max_pair": [
+        "CUDA/14",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/ab194968-4489-42aa-892c-ec6d43341f11.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.017,
+      "max_pair": [
+        "CUDA/28",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/ab449cef-abf4-4028-8950-31c714e55f60.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0127,
+      "max_pair": [
+        "CUDA/219",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/ae52537c-1d8a-408d-8668-60e5443d0058.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0826,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/b39f55a9-42fa-4974-8057-a53bd8fddcf2.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.103,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/b51c86e1-51a0-4e8a-9186-2aed12407b0c.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/bcadd1a0-5922-4bbf-9b68-4b8502e1c84d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/c304abce-f3dd-4dd7-b613-9d0540cc77c5.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/ddfba5d5-c1c0-4d5c-8718-c46ff9cdfb53.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/e3943b7d-5e05-4613-b268-99edbb5ed8da.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/e91cf630-f58e-4eed-892b-8789d38bd7d0.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0788,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/f3123d27-586f-43da-b92a-302f844b6edc.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/claude/f6480b28-3538-44e7-9a75-f5944e68598e.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0545,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/03/rollout-2026-12-03T20-53-39-01a23c81-095e-7dc1-b2bc-bb0d0d32221b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/03/rollout-2026-12-03T20-54-03-01a23c81-67d0-7bd1-a375-24f6258ee627.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/03/rollout-2026-12-03T20-54-05-01a23c81-7072-75a1-9657-09d502f97d10.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/03/rollout-2026-12-03T20-54-08-01a23c81-7b22-7b42-96b6-51b4079545fa.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/04/rollout-2026-12-04T23-56-59-01a2424f-40db-7491-bdff-f9b5e4e4165d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0135,
+      "max_pair": [
+        "CUDA/195",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/05/rollout-2026-12-05T09-09-54-01a24449-7348-73d1-b80a-318f34065bc5.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/05/rollout-2026-12-05T13-02-51-01a2451e-b983-7c82-8966-f2e7e049692b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/05/rollout-2026-12-05T14-53-14-01a24583-c94b-7410-bca1-c45b220cbd22.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0226,
+      "max_pair": [
+        "CUDA/195",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/codex/2026/12/05/rollout-2026-12-05T16-40-59-01a245e6-7076-7670-98af-f74fcb3cac65.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/05c6bfeb-8d80-47ff-8ada-cd1c0ecf51e3/subagents/agent-a0d7de274e5ae6853.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0848,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/05c6bfeb-8d80-47ff-8ada-cd1c0ecf51e3/subagents/agent-a4468810e2b863c15.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1091,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/05c6bfeb-8d80-47ff-8ada-cd1c0ecf51e3/subagents/agent-a94f54317ceca65b9.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.097,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/05c6bfeb-8d80-47ff-8ada-cd1c0ecf51e3.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1301,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/06148bb4-4c9d-46c1-8287-be8f83894267.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0788,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/090f6274-c00c-4d28-9dc9-dfc11a6d945a.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/17443f40-1866-49ac-8d19-c1426b2b9ffa.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1545,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/23c9e935-6069-47dd-aa9e-c7af2e71f325.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/2ac74f5a-9f38-4749-a1b6-00729bc769fc.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0802,
+      "max_pair": [
+        "CUDA/105",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/2f4d7a56-fa82-4c56-aedc-04eb65030d9d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1545,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/3116893e-d3fc-4b3c-a094-53acac1f0114.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0909,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/35e909b5-eae9-4ef9-9577-561f3168251b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0963,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/43bfe3c3-093a-4ddd-9270-82d6b54fd4ac.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/449b1963-552f-4e71-89c2-23dc149a21bc.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.145,
+      "max_pair": [
+        "CUDA/105",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/49f94007-81ab-481a-acf6-a88a57741138.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.103,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/4b7757e1-cd6c-4c44-97b6-8a7f728ca122.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1273,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/4bce38db-b428-4c85-85eb-73b5e8580ea2.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0872,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/4c74f556-53be-4f41-ac5a-4ff143f4ad2e.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1091,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/602979a8-ad8a-41f8-8443-c52026bc5eaf.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0894,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/66bcf6a3-e922-47c6-a2fa-b3149869d34d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/6a6e9e20-7bf1-4cd4-bd1d-e39ef0e9d5c2.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/6cf44209-ee0c-44f2-a71a-0e713542e818/subagents/agent-a02aa64da1353f28e.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0058,
+      "max_pair": [
+        "CUDA/204",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/6cf44209-ee0c-44f2-a71a-0e713542e818.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0108,
+      "max_pair": [
+        "CUDA/28",
+        "test"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69/subagents/agent-a1a6118bbd3456733.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69/subagents/agent-a4466ccaf08af6007.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1152,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69/subagents/agent-a6c92370be82028b0.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.028,
+      "max_pair": [
+        "CUDA/147",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69/subagents/agent-a822153d5829748c1.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.065,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69/subagents/agent-a98c32c39d1ec2d8b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0573,
+      "max_pair": [
+        "CUDA/105",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/736e71ae-dabb-4825-88c8-d5129f24fa69.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.065,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/73c23612-150c-4264-89c3-9e5bf2c284b2.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0909,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/7e1b0c4d-9a7c-42d4-a94e-538310d23b86.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0788,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/7e84744d-8726-4b25-ac4c-ab79db95c1d8.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/845be150-6ffc-4e22-a937-c1524e276e90.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1007,
+      "max_pair": [
+        "CUDA/91",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/86be70d8-cfd0-4aed-a5c8-3a0fe5efc21d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0203,
+      "max_pair": [
+        "CUDA/195",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/99e0e5cd-af84-48fe-be47-0fdbe6d08b0d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0788,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/9a3c24cd-6f7c-4042-acf9-de735cec6914.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0917,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/a2305bd9-0da2-42dc-baaf-af68627c4f7b/subagents/agent-a0ab771e67de82ad5.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/a2305bd9-0da2-42dc-baaf-af68627c4f7b/subagents/agent-a822e051ae06e3e85.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0182,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/a2305bd9-0da2-42dc-baaf-af68627c4f7b.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0813,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/a36df5a6-65a1-4b54-aa0a-7bcc09c24bdf.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1091,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/b154ce53-8e1a-4fcb-a357-efddc6d7d868.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1382,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/b3bc321a-c19e-4556-99b8-b821c450cb15.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0082,
+      "max_pair": [
+        "CUDA/229",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/baa5371a-a295-444b-b29a-419d615a7d3a.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1789,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/cf6e5780-4340-4396-819e-01284509f03f.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.1545,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/d0e29ff9-f257-4a2c-b103-7b314efc50cf.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0894,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/d3b8816e-4674-473c-b970-3cf267fac403.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.103,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/d720d13a-4c32-448c-ab7e-bb36b6cfa9b2.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0727,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/d829f901-2530-489f-a409-ee1423a4d957.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.103,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/d842ab71-8b13-4f11-b311-9e840cb7ed47.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.097,
+      "max_pair": [
+        "CUDA/92",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/deefbe64-ddaa-4dc6-a3c3-3a404eabb98c/subagents/agent-a155453b90c64541d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0214,
+      "max_pair": [
+        "CUDA/14",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/deefbe64-ddaa-4dc6-a3c3-3a404eabb98c.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0813,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/e726e82d-6c24-4e57-bf37-186a9e7d5ea7.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0917,
+      "max_pair": [
+        "CUDA/190",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/e7dbf013-19df-4dfd-9182-b9497aeed46d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0732,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/ef02d522-c221-48a7-b3d5-92a74785828d.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0894,
+      "max_pair": [
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/f1488b40-d4ed-47e8-897d-3531d4cf4055.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0076,
+      "max_pair": [
+        "CUDA/173",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/qoder/ffaa2340-66e0-4be1-94de-fad674e2f646.jsonl",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.0095,
+      "max_pair": [
+        "CUDA/137",
+        "prompt"
+      ]
+    },
+    {
+      "path": "/tmp/halo-trajectories/trajectories/t3/t3_threads.json",
+      "longest_run_bar": 40,
+      "runs_at_bar": 0,
+      "exact": [],
+      "max_containment": 0.001,
+      "max_pair": [
+        "CUDA/219",
+        "test"
+      ]
+    }
+  ]
+}

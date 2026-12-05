@@ -8,9 +8,9 @@ Run from anywhere:
 
     python3 competition/reports/v3_paper/make_figures.py
 
-Outputs land next to this file unless --out-dir says otherwise. The four names
-below are new, so the script never overwrites fig_pipeline, fig_headline,
-fig_deltas, fig_bylevel or fig_computeval.
+Outputs land next to this file unless --out-dir says otherwise. The ComputeEval
+figure plots the per-seed passed counts from the three-seed aggregate, so it
+shows the spread rather than one seed's result.
 """
 
 import argparse
@@ -33,7 +33,7 @@ REPO = Path(__file__).resolve().parents[3]
 KB197 = "runs/wave3b/rft/kb_eval_v3/comparison.json"
 DEV48_BASE = "runs/wave3b/dev48-vllm-r01-01/eval_kernels_base.json"
 DEV48_V3 = "runs/wave3b/rft/dev_eval_v3/ck127/kernels.json"
-CE24 = "runs/wave3b/rft/compute_eval_v3/v3-ck127-full24/report.json"
+CE_AGG = "competition/artifacts/compute_eval/report.json"
 CE24_CONFIG = "competition/configs/compute_eval_diagnostic.json"
 
 KB_METRICS = [
@@ -41,12 +41,6 @@ KB_METRICS = [
     ("correct", "Correct"),
     ("fast_gt_1x", "Faster than reference"),
     ("fast_gt_1_5x", "Above 1.5x"),
-]
-
-CE_METRICS = [
-    ("extracted", "Code extracted"),
-    ("compiled", "Compiled"),
-    ("passed", "Passed"),
 ]
 
 FIG_W = 3.9
@@ -205,17 +199,17 @@ def figure_dev48(out_dir):
 
 
 def figure_ce24(out_dir):
-    data = load(CE24)
-    base = data["arms"]["base_think_on"]
-    v3 = data["arms"]["v3_think_on"]
-    labels = [name for _, name in CE_METRICS]
+    data = load(CE_AGG)
+    seeds = data["settings"]["seeds"]
+    base_vals = data["summary"]["passed"]["base_think_on"]["values"]
+    v3_vals = data["summary"]["passed"]["v3_think_on"]["values"]
     return render(
-        "NVIDIA ComputeEval \u00b7 fixed 24-task set",
-        labels,
-        [base[key] for key, _ in CE_METRICS],
-        [v3[key] for key, _ in CE_METRICS],
-        f"Source: {CE24}\nTask IDs pinned in {CE24_CONFIG}",
-        out_dir / "fig_ce24",
+        "NVIDIA ComputeEval \u00b7 passed, per seed",
+        [f"Seed {seed}" for seed in seeds],
+        base_vals,
+        v3_vals,
+        f"Source: {CE_AGG}\nTask IDs pinned in {CE24_CONFIG}",
+        out_dir / "fig_computeval",
     )
 
 

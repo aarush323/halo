@@ -118,5 +118,9 @@ work_cache/
 data_cache/
 *.parquet
 *.jsonl
+competition/rft/compute_eval_v3/
+# LaTeX build intermediates (competition report)
+competition/reports/v3_paper/*.aux
+competition/reports/v3_paper/*.out
 PROGRESS.md
 ORCHESTRATION_NOTES.md

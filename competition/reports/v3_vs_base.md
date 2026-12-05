@@ -12,6 +12,8 @@ Under the official KernelBench prompt the base model scores much higher, and v3 
 
 The result therefore depends on which evaluation setting we use. The two settings differ in the prompt and in the code extractor. We did not run either change alone, so we do not claim a cause.
 
+On the 24 NVIDIA ComputeEval problems the adapter shows no gain over three seeds. Passed problems average 11.33 for the base against 10.67 for the adapter, with a wider spread for the adapter. The seed-42 gain from 11 to 14 does not reproduce at seeds 43 and 44, and no per-seed test reaches significance.
+
 Most of the training rows were timed on a small GPU. Of the 254 rows, 212 were timed on an L4 or a T4. The evaluation GPU is an H200.
 
 All numbers in this paper come from files in this repository. Each table and each claim names its file.
@@ -412,34 +414,50 @@ Source: `paired` in [comparison.json](competition/artifacts/kb197/comparison.jso
 
 ### 5.4 NVIDIA ComputeEval
 
-We ran 24 ComputeEval problems. The driver is [rft_compute_eval_v3.py](competition/rft/rft_compute_eval_v3.py). Both arms use thinking. The v3 arm uses `checkpoint-127`.
+We ran 24 ComputeEval problems on three seeds, 42, 43 and 44. The driver is [rft_compute_eval_v3.py](competition/rft/rft_compute_eval_v3.py). Both arms use thinking, temperature 0.2, top_p 0.95, one sample per problem and one shared seed per request. The v3 arm uses `checkpoint-127`. The settings block in [report.json](competition/artifacts/compute_eval/report.json) records all of them.
 
-Table 15 shows the result.
+Table 15 shows the per-seed counts and their mean and standard deviation.
 
-| Arm | Tasks | Extracted | Compiled | Passed | Compiled % | Passed % |
-|---|---|---|---|---|---|---|
-| base, thinking on | 24 | 17 | 14 | 11 | 58.33 | 45.83 |
-| v3, thinking on | 24 | 20 | 15 | 14 | 62.50 | 58.33 |
-
-Source: [report.json](competition/artifacts/compute_eval/report.json).
-
-Table 16 shows the paired tests.
-
-| Field | Improved | Regressed | McNemar p | Significant |
+| Seed | Arm | Extracted | Compiled | Passed |
 |---|---|---|---|---|
-| compiled | 4 | 3 | 1.000 | false |
-| passed | 5 | 2 | 0.453 | false |
+| 42 | base | 17 | 14 | 11 |
+| 42 | v3 | 20 | 15 | 14 |
+| 43 | base | 15 | 13 | 11 |
+| 43 | v3 | 16 | 14 | 11 |
+| 44 | base | 17 | 14 | 12 |
+| 44 | v3 | 13 | 9 | 7 |
+| Mean | base | 16.33 ± 1.15 | 13.67 ± 0.58 | 11.33 ± 0.58 |
+| Mean | v3 | 16.33 ± 3.51 | 12.67 ± 3.21 | 10.67 ± 3.51 |
 
 Source: [report.json](competition/artifacts/compute_eval/report.json).
 
-Table 17 shows the failure reasons and the difficulty split.
+Seed 42 alone looks like a gain, from 11 passed to 14. Seeds 43 and 44 do not reproduce it: 11 to 11, and 12 to 7. Over the three seeds the adapter shows no gain and a wider spread than the base.
 
-| Arm | pass | no_file | compile | test | easy | medium | hard |
-|---|---|---|---|---|---|---|---|
-| base | 11 | 7 | 3 | 3 | 0 of 1 | 11 of 15 | 0 of 8 |
-| v3 | 14 | 4 | 5 | 1 | 0 of 1 | 12 of 15 | 2 of 8 |
+Table 16 shows the paired tests per seed.
 
-Source: [grade.json](competition/artifacts/compute_eval/grade.json). The file holds 48 candidate rows, 29 compiled and 25 passed. The released reference solution passes on all 24 tasks. The grade step runs as uid 65534 with an environment allowlist in `/tmp/compute-eval-grade`. The build command is `nvcc -I include -o test.out solution.cu test/*.cu` and the test command is `./test.out`.
+| Seed | Field | Improved | Regressed | McNemar p | Significant |
+|---|---|---|---|---|---|
+| 42 | compiled | 4 | 3 | 1.000 | false |
+| 42 | passed | 5 | 2 | 0.453 | false |
+| 43 | compiled | 4 | 3 | 1.000 | false |
+| 43 | passed | 3 | 3 | 1.000 | false |
+| 44 | compiled | 2 | 7 | 0.180 | false |
+| 44 | passed | 2 | 7 | 0.180 | false |
+
+Source: [report.json](competition/artifacts/compute_eval/report.json). No per-seed test reaches significance at either field.
+
+Table 17 shows the failure reasons per seed.
+
+| Seed | Arm | pass | no_file | compile | test |
+|---|---|---|---|---|---|
+| 42 | base | 11 | 7 | 3 | 3 |
+| 42 | v3 | 14 | 4 | 5 | 1 |
+| 43 | base | 11 | 9 | 2 | 2 |
+| 43 | v3 | 11 | 8 | 3 | 2 |
+| 44 | base | 12 | 7 | 3 | 2 |
+| 44 | v3 | 7 | 11 | 4 | 2 |
+
+Sources: [grade.json](competition/artifacts/compute_eval/grade.json), [grade_seed43.json](competition/artifacts/compute_eval/grade_seed43.json), [grade_seed44.json](competition/artifacts/compute_eval/grade_seed44.json). Each file holds 48 candidate rows, 24 per arm; the three seeds together hold 144 rows, 79 compiled and 66 passed. The released reference solution passes on all 24 tasks. The grade step runs as uid 65534 with an environment allowlist in `/tmp/compute-eval-grade`. The build command is `nvcc -I include -o test.out solution.cu test/*.cu` and the test command is `./test.out`.
 
 The 24 task IDs are in the config file. They are CUDA/104, 105, 110, 118, 119, 123, 137, 139 and 14. The rest are CUDA/147, 168, 173, 189, 190, 193, 195, 204, 212, 219, 224, 229, 28, 91 and 92. Source: [compute_eval_diagnostic.json](competition/configs/compute_eval_diagnostic.json).
 
@@ -606,6 +624,8 @@ We also checked the splits against each other. The dev split shares 0 task IDs a
 
 The build's own filters see only the internal splits, so we also audited the finished train set against every eval set, with [audit_overlap.py](competition/rft/audit_overlap.py). It compares the user prompt and the full assistant text of each of the 254 rows with 783 eval documents: the 197 KernelBench-Verified tasks' prompts, references and hidden tests (591), the 24 ComputeEval problems' prompts, baselines and tests (72), and the 120 general sentinel prompts. It finds 0 exact duplicates and 0 pairs at or above 0.4 word 5-gram containment. The largest containment is 0.235, between one user prompt and a KernelBench reference module's skeleton. Source: [overlap_audit.json](competition/artifacts/data/overlap_audit.json).
 
+The ComputeEval dataset is under the NVIDIA Evaluation Dataset License, which does not allow redistributing it in whole or in part, so none of its text is published. The eval downloads `nvidia/compute-eval` at the pinned revision at run time and refuses bytes that do not match the pinned SHA-256. We audited every published file for dataset text with [audit_license.py](competition/rft/audit_license.py): an exact-document digest check plus a rolling hash over every 40-token window, with a six-distinct-token filter so degenerate runs like a repeated loss value do not count. It scanned 130 files (the repository artifacts, the train set and the trajectories archive) against the 72 selected prompt, baseline and test documents and found no exact copies and no shared 40-token runs; the strongest 5-gram containment is 0.25, canonical GEMM code against a CUDA/92 baseline. The longest run shared between `v3_train.jsonl` and any ComputeEval document is 27 tokens of `{0.0f, ...}` zero-initializer boilerplate; at 28 tokens and beyond there are no shared runs. The published grade records keep scores and timings and drop the command strings and captured output that could echo test files ([sanitize_grade.py](competition/rft/sanitize_grade.py)). Source: [license_audit.json](competition/artifacts/data/license_audit.json).
+
 ## 7 Limitations and threats to validity
 
 1. Every kernel run draws 1 sample. The KernelBench-Verified protocol draws 5 and reports the best of 5. Our paired tests therefore have less power than the protocol's.
@@ -615,7 +635,7 @@ The build's own filters see only the internal splits, so we also audited the fin
 5. Three grading shards failed to load. The build dropped 30 rows for a candidate mismatch.
 6. Two verification jobs were canceled. `rft3-kb197-verify-base` and `rft3-kb197-verify-v3` ended with status CANCELED. We reran the work as four tail jobs.
 7. No file records why we chose checkpoint-127. The official-prompt dev48 run, the 197-problem run and the ComputeEval run all use `checkpoint-127`. The dev48 results show epoch 1 and epoch 2 within noise of each other.
-8. The ComputeEval set holds 24 problems: 1 easy, 15 medium and 8 hard. Neither ComputeEval test reaches significance.
+8. The ComputeEval set holds 24 problems: 1 easy, 15 medium and 8 hard. We ran three seeds (42, 43, 44) and no per-seed test reaches significance at either field. The adapter shows no mean gain: passed 11.33 against 10.67, with a wider spread (sd 3.51 against 0.58) and more endings without an extractable file at seed 44 (11 of 24 against 7). The seed-42 result of 11 to 14 does not reproduce: seed 43 is 11 to 11 and seed 44 is 12 to 7.
 9. The baseline timing file is not available. Our speedups use our own H200 timing against a TF32 eager reference. They are not comparable with the published KernelBench-Verified leaderboard numbers.
 10. Our timing mode is stricter than upstream. We use 10 warmups and 30 shuffled blocks with a cache flush. Upstream uses 3 warmups and 10 blocks.
 11. The general sentinel run used short answers. It ran with thinking off and a limit of 512 new tokens.
@@ -685,7 +705,7 @@ Source: [v3_launch_report.json](competition/artifacts/training/v3_launch_report.
 
 The v3 work was produced on branch `work`. The paths in section 9.1 are the committed copies. The base commit of the competition work is `2ffbfc15639dc288163214618e17a2e76d63c1fa`, from [submission.yaml](competition/submission.yaml).
 
-Of the 28 v3 jobs, 27 ran on flavor `h200` and 1 on flavor `h200x2`. Thirteen jobs used image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0`. Fifteen jobs used `public.ecr.aws/whitecircle/halo:hopper-1.3.0`. Source: [jobs.jsonl](competition/artifacts/jobs.jsonl).
+Of the 35 v3 jobs, 34 ran on flavor `h200` and 1 on flavor `h200x2`. Eighteen jobs used image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0`. Seventeen jobs used `public.ecr.aws/whitecircle/halo:hopper-1.3.0`. Source: [jobs.jsonl](competition/artifacts/jobs.jsonl).
 
 ### 9.4 Commands
 
@@ -716,12 +736,14 @@ Table 25 shows the recorded cost of the v3 work. All jobs ran on H200 or H200x2.
 | Candidate generation | 5 | 3699 | not recorded |
 | Training | 1 | 1224 | not recorded |
 | dev48 generate and verify, both checkpoints | 4 | 2161 | 3.001389 |
-| ComputeEval generate and grade | 3 | 1292 | 1.794444 |
+| ComputeEval generate and grade, seed 42 | 3 | 1292 | 1.794444 |
+| ComputeEval generate and grade, seeds 43 and 44 | 6 | 2715 | 3.770833 |
+| ComputeEval environment smoke | 1 | 95 | 0.131944 |
 | KernelBench-Verified 197, all 8 jobs | 8 | 9308 | 12.927778 |
 | Official-prompt dev48 generate and verify | 4 | 1786 | 2.480556 |
 | Official-prompt dev48, regrade with fixed grader | 2 | 1013 | 1.406944 |
 | deepseek-fix grading | 1 | 1026 | 1.424994 |
-| Total | 28 | 21509 | 23.036105 |
+| Total | 35 | 24319 | 26.938882 |
 
 Source: [jobs.jsonl](competition/artifacts/jobs.jsonl). The 8-job KernelBench-Verified total also appears as `estimated_gpu_cost_usd` in [comparison.json](competition/artifacts/kb197/comparison.json). The `fix-grade` job ended with status ERROR.
 
