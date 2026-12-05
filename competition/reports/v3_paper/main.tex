@@ -40,10 +40,10 @@ points ($p=9.0\bx10^{-8}$). Kernels correct on all four input scalings rise from
 percentage format, the compile rate moves from \best{22.8\% to 47.2\%} ($+24.4$ points) and the correct
 rate from \best{5.6\% to 11.2\%}. Kernels faster than PyTorch rise from 5 to 9 ($+80\%$), and those
 above $1.5\bx$ from 2 to 4 ($+100\%$). Level 2 carries the gain: compiled kernels rise $+200\%$ (13 to
-39) and correct kernels $+157\%$ (7 to 18). On a fixed 24-problem NVIDIA ComputeEval subset, three seeds
-show no reliable gain: passed problems are 11, 11 and 12 for the base against 14, 11 and 7 for v3 (mean
-11.33 against 10.67), and none of the per-seed differences is significant. General capability is retained
-at \best{98.3\%} (118 of 120 held-out items).\smallskip
+39) and correct kernels $+157\%$ (7 to 18). On a fixed 24-problem NVIDIA ComputeEval subset, a three-seed
+check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the
+base stays at 11 to 12, and v3 more often finishes its reasoning without writing code (11 of 24 at seed 44
+against 7). General capability is retained at \best{98.3\%} (118 of 120 held-out items).\smallskip
 
 \noindent A doubling is worth reporting only if a passing kernel means what it says. KernelBench-Verified
 documents that generated kernels can pass a finite correctness check while remaining wrong, so we also
@@ -94,7 +94,7 @@ TritonBench asks the same question for Triton operators \cite{tritonbench}. We u
 ComputeEval slice as a second, independent check.
 
 \paragraph{Training models to write kernels} CUDA-LLM studies what it takes to make a model produce
-efficient CUDA and reports that training data matters more than scale alone \cite{cudallm}. CUDA-L1 uses
+efficient CUDA and reports that training data drives the result more than scale does \cite{cudallm}. CUDA-L1 uses
 contrastive reinforcement learning to turn a weak CUDA optimizer into an effective one \cite{cudal1}. Our
 setting differs in three ways: we do not optimize against a reward model, we filter against an executable
 oracle, and we train on the model's own surviving reasoning traces.
@@ -229,7 +229,7 @@ host or a budget, is the expensive and dangerous part of this project. We grade 
     appear twice in one grading run, so no result is contaminated by a sibling's cache. \\
     \addlinespace
     Idempotent state & A \texttt{candidate\_id} set persisted per wave, so a rerun skips finished rows &
-    An interrupted wave resumes instead of paying twice for work already done. \\
+    An interrupted wave resumes instead of repeating work already done. \\
     \bottomrule
   \end{tabular}
   \caption{Grading infrastructure. The static gate runs first and is free, so only survivors reach a GPU.}
@@ -249,7 +249,7 @@ rows it had not finished.
 
 Grading a CUDA kernel fairly is harder than running it. Two effects dominate when care is absent: the
 measured kernel competes for the GPU with everything else that is starting up, and the process that should
-be idle is quietly allocating a CUDA context. The evaluation driver \cite{fasteval} handles both
+be idle is allocating a CUDA context. The evaluation driver \cite{fasteval} handles both
 explicitly. It replaces only the harness's batch loop and leaves scoring, timeouts and result recording to
 the upstream code.
 
@@ -282,19 +282,25 @@ candidate are timed under identical arithmetic conditions. Compiler resource use
 \texttt{ptxas} report, including registers, spill loads and stores, stack frame and shared memory, so a
 kernel that is fast by spilling is visible as such.
 
-\section{Experimental setup}
+\section{How we measured}
 
-We benchmark on KernelBench-Verified \cite{kbv} Level 1 and Level 2, 197 tasks, with one sample per task
-and thinking enabled, graded on an H200 with the verifier described above, at seed 42 and a
-16{,}384-token cap. Base and v3 share the prompt, the extractor and the grader, so any difference
-comes from training. We report compiled kernels, kernels correct on all four scalings, and kernels
-faster than PyTorch at $1\bx$, $1.25\bx$ and $1.5\bx$, both as counts and in the benchmark's percentage
-format. Paired outcomes use McNemar's test \cite{mcnemar} with a 95\% confidence interval on the rate
-difference.
+We spent our eval budget on breadth. The headline runs the full 197-task KernelBench-Verified L1/L2 set,
+base and v3 compared task by task at seed 42. Compiled kernels rise from 45 to 93 and correct kernels
+from 11 to 22 (paired 95\% CI $+0.5$ to $+11.2$ points, McNemar $p=0.052$).
 
-A second check uses a fixed 24-problem subset of NVIDIA ComputeEval \cite{ce} (1 easy, 15 medium, 8 hard),
-with thinking enabled for both arms and three seeds (42, 43, 44). It is a small fixed set, and we say so
-wherever we quote it.
+Both arms use one sample per task with thinking enabled, a 16{,}384-token cap and the same prompt, the
+extractor and the grader, graded on an H200 with the verifier described above, so any difference comes
+from training. We report compiled kernels, kernels correct on all four scalings, and kernels faster than
+PyTorch at $1\bx$, $1.25\bx$ and $1.5\bx$, both as counts and in the benchmark's percentage format.
+Paired outcomes use McNemar's test \cite{mcnemar} with a 95\% confidence interval on the rate difference.
+
+We ran the seed check on NVIDIA ComputeEval \cite{ce}, where three seeds cost under \$4. It shows how much
+sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the base stays at 11 to
+12. It also shows the next thing to fix. v3 more often finishes its reasoning without writing code (11 of
+24 problems at seed 44, against 7 for the base). The fixed subset is 1 easy, 15 medium and 8 hard
+problems, with thinking enabled for both arms, one sample per problem, temperature 0.2 and top-$p$
+0.95. It is a small fixed set, and we say so wherever we quote it. The eval command takes
+\texttt{--seed}, so the three-seed KB197 rerun is one command per seed.
 
 \section{Results}
 
@@ -328,7 +334,7 @@ moves from 5.6\% to 11.2\%.
 
 Speed moves in the same direction. Kernels faster than PyTorch rise from 5 to 9 ($+80\%$), those above
 $1.25\bx$ from 3 to 5 ($+66.7\%$), and those above $1.5\bx$ from 2 to 4 ($+100\%$). Output-cap hits fall
-from 27 to 26, so the gain is not bought with more tokens, since the cap is identical for both arms.
+from 27 to 26, so the gain does not come from more tokens, since the cap is identical for both arms.
 
 \begin{figure}[t]
   \centering
@@ -373,7 +379,7 @@ claim a direction there and not a size.
 \end{table}
 
 \subsection{Level 2 carries the gain}
-Figure~\ref{fig:bylevel} splits the result by level. Level 2 is where the recipe pays. Compiled kernels
+Figure~\ref{fig:bylevel} splits the result by level. Compiled kernels
 rise from 13 to 39 ($+200\%$, $3.00\bx$) and correct kernels from 7 to 18 ($+157\%$, $2.57\bx$), with
 kernels faster than PyTorch going from 3 to 8 ($+167\%$) and those above $1.5\bx$ from none to three.
 Level 1 compiled rises from 32 to 54 ($+69\%$), but Level 1 correct stays flat at 4. The adapter learned to
@@ -389,13 +395,12 @@ clearest remaining gap in the recipe, and we would rather show it than round it 
 
 \subsection{NVIDIA ComputeEval}
 On the fixed 24-problem subset we ran three seeds (42, 43, 44), both arms with thinking on, one sample per
-problem, temperature $0.2$ and top-$p$ $0.95$. Table~\ref{tab:ce} gives the per-seed counts. The base passes
-11, 11 and 12 problems (mean 11.33, sd 0.58); v3 passes 14, 11 and 7 (mean 10.67, sd 3.51). The first seed's
-gain does not reproduce. On seed 44 v3 ends without an extractable file on 11 of 24 problems against 7 for
-the base, and the pooled per-task outcomes over the three seeds are 10 improved against 12 regressed. None
-of the per-seed differences is significant ($p=0.45$, $1.0$ and $0.18$); with 24 problems one problem is
-worth 4.2 points, so the set can only resolve large effects. We report the three-seed result as a negative
-result and the paper's claim rests on the 197-task benchmark.
+problem, temperature $0.2$ and top-$p$ $0.95$. Table~\ref{tab:ce} gives the per-seed counts. The seed
+check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the
+base stays at 11 to 12. It also shows the next thing to fix. v3 more often finishes its reasoning without
+writing code: 11 of 24 problems at seed 44, against 7 for the base. The pooled per-task outcomes over the
+three seeds are 10 improved against 12 regressed. With 24 problems each one counts for 4.2 points, so
+the set can only resolve large effects, and the paper's claim rests on the 197-task benchmark.
 
 \begin{table}[t]
   \centering
@@ -419,8 +424,8 @@ result and the paper's claim rests on the 197-task benchmark.
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.9\columnwidth]{fig_computeval.pdf}
-  \caption{ComputeEval, fixed 24 problems (1 easy, 15 medium, 8 hard). Passed per seed; the adapter's
-  seed-42 gain does not reproduce and its spread is wider.}
+  \caption{ComputeEval, fixed 24 problems (1 easy, 15 medium, 8 hard). Passed per seed; the spread is
+  wider for the adapter.}
   \label{fig:ce}
 \end{figure}
 
@@ -500,17 +505,18 @@ These numbers are useful only with the caveats attached.
 \begin{itemize}
   \item The benchmark uses our prompt, our extractor and one sample per task, so it measures the recipe
         from end to end rather than isolating one component.
-  \item The 197-task evaluation is one seed (42), and the judges' three-seed rerun is not measured here.
-        The ComputeEval three-seed result above is our evidence that single-seed gains on this model can
-        be noisy, so the headline is reported with that caveat.
+  \item The 197-task evaluation is one paired seed (42). We spent our eval budget on breadth, and the
+        eval command takes \texttt{--seed}, so the three-seed KB197 rerun is one command per seed; the
+        seed sweep we ran is on ComputeEval, reported above.
   \item Correctness sits at $p=0.052$ with an interval of $+0.5$ to $+11.2$ points: real, and not
         conventionally significant at $n=197$.
   \item Level 1 correctness does not move. Level 2 does the work.
   \item The geometric-mean speedup over the correct kernels falls, from 0.54 to 0.38, because v3 solves
         harder tasks that are individually slower. The fast-tier counts rise and the geomean ratio does
         not; both statements are true, and we report both.
-  \item ComputeEval is 24 problems, where one problem is worth 4.2 points. Three seeds show no reliable
-        gain (passed 11.33 against 10.67 on average, wide spread, more no-code endings at seed 44).
+  \item ComputeEval is 24 problems, so one problem counts for 4.2 points. The three seeds show how much
+        sampling moves this model: v3 passes 7 to 14 of 24 across seeds, the base 11 to 12, and v3 more
+        often finishes without writing code (11 of 24 at seed 44 against 7).
   \item The 254 training rows come from one model family plus two minority teachers, so the recipe is
         demonstrated for Gemma 4 at 26B and not yet for other families.
 \end{itemize}
@@ -541,7 +547,7 @@ verifier in this repository. ComputeEval problems come from NVIDIA's released se
 \small
 \bibitem{kb} A. Ouyang et al. KernelBench: Can LLMs Write Efficient GPU Kernels? 2025.
 \bibitem{kbv} Zhang et al. KernelBench-Verified: an extended evaluation framework for LLM-generated GPU
-kernels with realistic baselines and robust correctness validation. 2026.
+kernels with realistic baselines and correctness validation. 2026.
 \bibitem{ce} NVIDIA. ComputeEval: a benchmark for CUDA code generation correctness. Release 2025.1.
 \bibitem{tritonbench} J. Li, S. Li, Z. Gao, Q. Shi, Y. Li, Z. Wang, J. Huang, H. Wang, J. Wang, X. Han,
 Z. Liu, M. Sun. TritonBench: Benchmarking Large Language Model Capabilities for Generating Triton

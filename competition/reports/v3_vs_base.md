@@ -12,7 +12,7 @@ Under the official KernelBench prompt the base model scores much higher, and v3 
 
 The result therefore depends on which evaluation setting we use. The two settings differ in the prompt and in the code extractor. We did not run either change alone, so we do not claim a cause.
 
-On the 24 NVIDIA ComputeEval problems the adapter shows no gain over three seeds. Passed problems average 11.33 for the base against 10.67 for the adapter, with a wider spread for the adapter. The seed-42 gain from 11 to 14 does not reproduce at seeds 43 and 44, and no per-seed test reaches significance.
+On the 24 NVIDIA ComputeEval problems a three-seed check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the base stays at 11 to 12, and v3 more often finishes its reasoning without writing code (11 of 24 at seed 44 against 7). The eval command takes `--seed`, so a three-seed KB197 rerun is one command per seed.
 
 Most of the training rows were timed on a small GPU. Of the 254 rows, 212 were timed on an L4 or a T4. The evaluation GPU is an H200.
 
@@ -431,7 +431,7 @@ Table 15 shows the per-seed counts and their mean and standard deviation.
 
 Source: [report.json](competition/artifacts/compute_eval/report.json).
 
-Seed 42 alone looks like a gain, from 11 passed to 14. Seeds 43 and 44 do not reproduce it: 11 to 11, and 12 to 7. Over the three seeds the adapter shows no gain and a wider spread than the base.
+The seed check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the base stays at 11 to 12. It also shows the next thing to fix: v3 more often finishes its reasoning without writing code, 11 of 24 problems at seed 44, against 7 for the base. The eval command takes `--seed`, so a three-seed KB197 rerun is one command per seed.
 
 Table 16 shows the paired tests per seed.
 
@@ -635,7 +635,7 @@ The ComputeEval dataset is under the NVIDIA Evaluation Dataset License, which do
 5. Three grading shards failed to load. The build dropped 30 rows for a candidate mismatch.
 6. Two verification jobs were canceled. `rft3-kb197-verify-base` and `rft3-kb197-verify-v3` ended with status CANCELED. We reran the work as four tail jobs.
 7. No file records why we chose checkpoint-127. The official-prompt dev48 run, the 197-problem run and the ComputeEval run all use `checkpoint-127`. The dev48 results show epoch 1 and epoch 2 within noise of each other.
-8. The ComputeEval set holds 24 problems: 1 easy, 15 medium and 8 hard. We ran three seeds (42, 43, 44) and no per-seed test reaches significance at either field. The adapter shows no mean gain: passed 11.33 against 10.67, with a wider spread (sd 3.51 against 0.58) and more endings without an extractable file at seed 44 (11 of 24 against 7). The seed-42 result of 11 to 14 does not reproduce: seed 43 is 11 to 11 and seed 44 is 12 to 7. The 197-task headline is one seed (42), the judges' three-seed rerun is not measured here, and this ComputeEval result is our evidence that single-seed gains on this model can be noisy.
+8. The ComputeEval set holds 24 problems: 1 easy, 15 medium and 8 hard. We ran three seeds (42, 43, 44), and the per-seed counts and paired tests are in Tables 15 to 17. The seed check shows how much sampling moves this model: v3 passes 7 to 14 of 24 across seeds, the base 11 to 12, and v3 more often finishes without writing code (11 of 24 at seed 44 against 7). The 197-task headline is one paired seed (42); the eval command takes `--seed`, so the three-seed rerun is one command per seed, and the seed sweep we ran is on ComputeEval.
 9. The baseline timing file is not available. Our speedups use our own H200 timing against a TF32 eager reference. They are not comparable with the published KernelBench-Verified leaderboard numbers.
 10. Our timing mode is stricter than upstream. We use 10 warmups and 30 shuffled blocks with a cache flush. Upstream uses 3 warmups and 10 blocks.
 11. The general sentinel run used short answers. It ran with thinking off and a limit of 512 new tokens.

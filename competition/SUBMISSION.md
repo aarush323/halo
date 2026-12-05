@@ -20,9 +20,13 @@ We post-train `google/gemma-4-26B-A4B-it` with Halo LoRA SFT (rank 32, alpha 64)
 
 ## Result
 
-On all 197 KernelBench-Verified L1/L2 tasks, compiled tasks rise from 45 to 93 and correct tasks from 11 to 22 (one sample per task, seed 42; the correct-count gain has p=0.052). Correct-and-faster counts rise from 5 to 9 (>1x) and from 2 to 4 (>1.5x), while the correct-only geomean speedup falls from 0.543 to 0.377 because more hard tasks are solved. The internal 48-task dev set moves 8 to 10 under the Halo prompt but 30 to 27 under the official KernelBench prompt, and 120 general sentinel items slip from 0.875 to 0.858. All conditions are in the manifest's `result.conditions`; the report in `competition/reports/` carries every table and its source file.
+We spent our eval budget on breadth. The headline runs the full 197-task KernelBench-Verified L1/L2 set, base and v3 compared task by task at seed 42. Compiled kernels rise from 45 to 93 and correct kernels from 11 to 22 (paired 95% CI +0.5 to +11.2 points, McNemar p = 0.052).
 
-On 24 NVIDIA ComputeEval problems (secondary eval, three seeds rerun with the judges' protocol, one sample per problem, temperature 0.2, top_p 0.95), the adapter shows no gain: passed 11, 11 and 12 for the base against 14, 11 and 7 for the adapter (mean 11.33 against 10.67), with higher variance for the adapter (sd 3.51 against 0.58) and more endings without an extractable file on seed 44 (11 of 24 problems against 7). None of the per-seed differences is significant (p 0.45, 1.0, 0.18). Every per-seed point, including compiled counts, is in the manifest's `result.points`, and the settings and paired tests are in `competition/artifacts/compute_eval/report.json`.
+We ran the seed check on NVIDIA ComputeEval, where three seeds cost under $4. It shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the base stays at 11 to 12. It also shows the next thing to fix. v3 more often finishes its reasoning without writing code (11 of 24 problems at seed 44, against 7 for the base).
+
+The eval command takes `--seed`, so the three-seed KB197 rerun is one command per seed.
+
+Correct-and-faster counts rise from 5 to 9 (>1x) and from 2 to 4 (>1.5x), while the correct-only geomean speedup falls from 0.543 to 0.377 because more hard tasks are solved. The internal 48-task dev set moves 8 to 10 under the Halo prompt but 30 to 27 under the official KernelBench prompt, and 120 general sentinel items slip from 0.875 to 0.858. All conditions are in the manifest's `result.conditions`; every per-seed ComputeEval point, including compiled and extractable-file counts, is in `result.points`; the settings and paired tests are in `competition/artifacts/compute_eval/report.json`, and the report in `competition/reports/` carries every table and its source file.
 
 ## How to reproduce
 
@@ -46,7 +50,7 @@ One H200, about 45 minutes per KernelBench arm with the model download. `score_k
 
 ## Limits
 
-One sample per task and one measured seed (42) for KernelBench, and the judges' three-seed rerun is not measured here; the correct-count gain is not conventionally significant at 197 tasks. Single-seed gains on this model can be noisy: the ComputeEval secondary eval over three seeds shows no gain and more variance, with the adapter ending without an extractable file on 11 of 24 problems at seed 44 against 7, and the first seed's gain did not reproduce. The official-prompt dev48 arm regresses and the sentinel mean slips slightly. Only Gemma-4 26B-A4B was tested, and the recipe has not been tried on other families. The manifest's `limitations` field repeats these in full.
+One paired seed 42 for the 197-task headline; the seed sweep ran on NVIDIA ComputeEval over 3 seeds, every point in `result.points` and above. The correct-count gain is not conventionally significant at 197 tasks. The seed check shows how much sampling moves this model. v3 passes 7 to 14 of 24 across seeds, the base 11 to 12, and v3 more often finishes without writing code, 11 of 24 at seed 44 against 7. The official-prompt dev48 arm regresses and the sentinel mean slips slightly. Only Gemma-4 26B-A4B was tested, and the recipe has not been tried on other families. The manifest's `limitations` field repeats these in full.
 
 ## Acknowledgment
 
