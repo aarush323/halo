@@ -44,25 +44,64 @@ def commands(model, seed, output, engine, *, batch_size=8, max_tasks=None):
     common = ["--seed", str(seed), "--dialect", "cuda", "--mode", "final_4dist", "--timing-mode", "hardened"]
     caps = ["--max-tasks", str(max_tasks)] if max_tasks else []
     verify = [
-        sys.executable, "competition/eval_kernels.py",
-        "--verify-candidates", str(output / "candidates.jsonl"), "--problems", PROBLEMS,
-        "--output", str(output / "kernels.json"), *common, "--arch", "9.0",
+        sys.executable,
+        "competition/eval_kernels.py",
+        "--verify-candidates",
+        str(output / "candidates.jsonl"),
+        "--problems",
+        PROBLEMS,
+        "--output",
+        str(output / "kernels.json"),
+        *common,
+        "--arch",
+        "9.0",
     ]
     if engine == "vllm":
         generate = [
-            sys.executable, "competition/eval_vllm_generate.py",
-            "--mode", "kernels", "--model", model, "--problems", PROBLEMS,
-            "--output", str(output / "candidates.jsonl"),
-            "--seed", str(seed), "--dialect", "cuda", "--enable-thinking-list", "true",
-            "--max-new-tokens", str(MAX_NEW_TOKENS), "--max-model-len", str(MAX_MODEL_LEN),
-            "--template", TEMPLATE, *caps,
+            sys.executable,
+            "competition/eval_vllm_generate.py",
+            "--mode",
+            "kernels",
+            "--model",
+            model,
+            "--problems",
+            PROBLEMS,
+            "--output",
+            str(output / "candidates.jsonl"),
+            "--seed",
+            str(seed),
+            "--dialect",
+            "cuda",
+            "--enable-thinking-list",
+            "true",
+            "--max-new-tokens",
+            str(MAX_NEW_TOKENS),
+            "--max-model-len",
+            str(MAX_MODEL_LEN),
+            "--template",
+            TEMPLATE,
+            *caps,
         ]
         return {"generate": generate, "verify": verify}
     generate = [
-        sys.executable, "competition/eval_kernels.py",
-        "--model", model, "--problems", PROBLEMS, "--output", str(output / "kernels.json"),
-        *common, "--enable-thinking", "true", "--max-new-tokens", str(MAX_NEW_TOKENS),
-        "--batch-size", str(batch_size), "--arch", "9.0", *caps,
+        sys.executable,
+        "competition/eval_kernels.py",
+        "--model",
+        model,
+        "--problems",
+        PROBLEMS,
+        "--output",
+        str(output / "kernels.json"),
+        *common,
+        "--enable-thinking",
+        "true",
+        "--max-new-tokens",
+        str(MAX_NEW_TOKENS),
+        "--batch-size",
+        str(batch_size),
+        "--arch",
+        "9.0",
+        *caps,
     ]
     return {"generate": generate}
 
@@ -90,8 +129,9 @@ def main():
     engine = resolve_engine(args.engine)
     sys.stderr.write(f"engine={engine}\n")
     args.output.mkdir(parents=True, exist_ok=True)
-    for stage, argv in commands(args.model, args.seed, args.output, engine,
-                                batch_size=args.batch_size, max_tasks=args.max_tasks).items():
+    for stage, argv in commands(
+        args.model, args.seed, args.output, engine, batch_size=args.batch_size, max_tasks=args.max_tasks
+    ).items():
         run(stage, argv)
     summary = {"model": args.model, "seed": args.seed, "engine": engine, **metrics(args.output)}
     (args.output / "score.json").write_text(json.dumps(summary, indent=2) + "\n")

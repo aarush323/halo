@@ -80,11 +80,7 @@ def test_an_infrastructure_invalid_episode_carries_no_reward_signal(marker):
 def test_a_clean_fast_candidate_earns_every_reward_term():
     breakdown = ar.reward_breakdown(_verified(mem_ratio=1.0))
     expected = (
-        ar.REWARD_BASE
-        + ar.REWARD_WIN
-        + ar.REWARD_SHAPE * math.tanh(1.0)
-        + ar.REWARD_MEM_SAVING
-        + ar.REWARD_WC_MAX
+        ar.REWARD_BASE + ar.REWARD_WIN + ar.REWARD_SHAPE * math.tanh(1.0) + ar.REWARD_MEM_SAVING + ar.REWARD_WC_MAX
     )
     assert breakdown["tier"] == "clean"
     assert breakdown["total"] == pytest.approx(round(min(ar.REWARD_MAX, expected), 6))
@@ -327,9 +323,7 @@ def test_family_of_falls_back_to_the_task_prefix():
 
 
 def test_failure_key_groups_by_phase_error_family_and_band():
-    row = _verified(
-        compiled=False, error="error: undefined identifier", graph_family_id="g", speedup_tf32_median=None
-    )
+    row = _verified(compiled=False, error="error: undefined identifier", graph_family_id="g", speedup_tf32_median=None)
     assert ar.failure_key(row) == ("compile", "error: undefined identifier", "g", "untimed")
 
 
@@ -479,9 +473,7 @@ def test_an_empty_replay_reports_zero_rates_without_dividing_by_zero():
 def test_replay_rewards_writes_the_digest_and_summarizes(tmp_path, capsys):
     verified = _write_jsonl(tmp_path / "verified.jsonl", [_verified()])
     output = tmp_path / "runs" / "replay.json"
-    args = ar.build_parser().parse_args(
-        ["replay-rewards", "--verified", str(verified), "--output", str(output)]
-    )
+    args = ar.build_parser().parse_args(["replay-rewards", "--verified", str(verified), "--output", str(output)])
     assert args.handler(args) == 0
     assert json.loads(output.read_text(encoding="utf-8"))["rows"] == 1
     assert "replay-rewards: 1 rows" in capsys.readouterr().out
@@ -669,9 +661,7 @@ def test_synthesis_dry_run_prints_prompts_without_calling_the_teacher(tmp_path, 
 
 
 def test_synthesis_refuses_a_missing_or_empty_cluster_digest(tmp_path):
-    missing = ar.build_parser().parse_args(
-        ["synthesize-curriculum", "--clusters", str(tmp_path / "absent.json")]
-    )
+    missing = ar.build_parser().parse_args(["synthesize-curriculum", "--clusters", str(tmp_path / "absent.json")])
     assert missing.handler(missing) == 1
     empty = _write_digest(tmp_path, {"top_clusters": []})
     args = ar.build_parser().parse_args(["synthesize-curriculum", "--clusters", str(empty)])
@@ -964,8 +954,14 @@ def test_a_subq_client_prices_its_model_and_posts_to_the_subq_url(teacher_http):
         _StubResponse(
             200,
             {
-                "choices": [{"message": {"content": "```python\nclass ModelNew: pass\n```",
-                                         "reasoning_content": "fuse relu into one kernel"}}],
+                "choices": [
+                    {
+                        "message": {
+                            "content": "```python\nclass ModelNew: pass\n```",
+                            "reasoning_content": "fuse relu into one kernel",
+                        }
+                    }
+                ],
                 "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000},
             },
         )
@@ -1219,7 +1215,6 @@ def test_the_bakeoff_refuses_an_empty_task_pool(tmp_path):
     args = nt.build_parser().parse_args(["bakeoff", "--tasks", str(tmp_path / "absent.jsonl")])
     with pytest.raises(SystemExit, match="no train tasks found"):
         nt.cmd_bakeoff(args)
-
 
 
 def test_repair_selects_correctness_failures():

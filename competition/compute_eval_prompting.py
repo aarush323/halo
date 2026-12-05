@@ -49,9 +49,7 @@ def build_completion_task(problem):
         "system_prompt": ZERO_SHOT_SYSTEM_PROMPT,
         "user_prompt": user_prompt,
         "text_prompt": _to_text_prompt(ZERO_SHOT_SYSTEM_PROMPT, user_prompt),
-        "prompt_sha256": hashlib.sha256(
-            _to_text_prompt(ZERO_SHOT_SYSTEM_PROMPT, user_prompt).encode()
-        ).hexdigest(),
+        "prompt_sha256": hashlib.sha256(_to_text_prompt(ZERO_SHOT_SYSTEM_PROMPT, user_prompt).encode()).hexdigest(),
         "prompt_format_version": PROMPT_FORMAT_VERSION,
         "demonstration_task_ids": [],
         "stop_sequences": list(DEFAULT_STOP_SEQUENCES),

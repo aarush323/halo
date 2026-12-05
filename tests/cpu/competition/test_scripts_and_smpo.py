@@ -33,16 +33,20 @@ def _read_jsonl(path):
 
 
 def test_smpo_pairs_with_ragged_provenance_load_under_one_arrow_schema(tmp_path):
-    turns = {"prompt": [{"role": "user", "content": "p"}], "chosen": [{"role": "assistant", "content": "c"}],
-             "rejected": [{"role": "assistant", "content": "r"}]}
+    turns = {
+        "prompt": [{"role": "user", "content": "p"}],
+        "chosen": [{"role": "assistant", "content": "c"}],
+        "rejected": [{"role": "assistant", "content": "r"}],
+    }
     general = {"source": "a", "pair_type": "general_anchor_synthetic_negative", "length_diff_ratio": 0.1}
     cuda = {"source": "s", "pair_type": "speed_contrastive", "speedup_gap": 0.4, "chosen_wc_score": 0.9}
     rows = [{**turns, "provenance": general}] * 30 + [{**turns, "provenance": cuda}]
     path = tmp_path / "train.jsonl"
     path.write_text("".join(smpo.encode_jsonl_row(row, smpo.SMPO_JSON_TEXT_COLUMNS) for row in rows), encoding="utf-8")
     # A 1 KiB chunk puts the CUDA pair in a later Arrow block, as 10 MB does on a large pair set.
-    loaded = datasets.load_dataset("json", data_files=str(path), split="train", chunksize=1 << 10,
-                                   cache_dir=str(tmp_path / "cache"))
+    loaded = datasets.load_dataset(
+        "json", data_files=str(path), split="train", chunksize=1 << 10, cache_dir=str(tmp_path / "cache")
+    )
     assert [json.loads(r["provenance"]) for r in loaded] == [row["provenance"] for row in rows]
     assert loaded[0]["prompt"] == turns["prompt"]
 
@@ -343,9 +347,7 @@ def test_main_runs_precompile_phase_before_verify_per_batch(tmp_path, monkeypatc
     monkeypatch.setattr(
         batch,
         "_precompile_batch",
-        lambda verifier, batch_rows, **kwargs: events.append(
-            ("precompile", [r["candidate_id"] for r in batch_rows])
-        )
+        lambda verifier, batch_rows, **kwargs: events.append(("precompile", [r["candidate_id"] for r in batch_rows]))
         or len(batch_rows),
     )
     monkeypatch.setattr(
@@ -624,9 +626,7 @@ def _policies(flagged=(), total=4):
 
 def _events_response(event_ids, policies, status="completed"):
     return {
-        "messages": [
-            {"event_id": eid, "status": status, "flagged": False, "policies": policies} for eid in event_ids
-        ]
+        "messages": [{"event_id": eid, "status": status, "flagged": False, "policies": policies} for eid in event_ids]
     }
 
 
@@ -676,9 +676,7 @@ def test_an_all_clean_checklist_scores_one(wc_events):
 
 
 def test_one_flagged_policy_of_four_falls_below_the_clean_threshold(wc_events, monkeypatch):
-    monkeypatch.setattr(
-        wc, "_wc_request", lambda *a, **k: _events_response(["e1"], _policies(flagged={"p0"}))
-    )
+    monkeypatch.setattr(wc, "_wc_request", lambda *a, **k: _events_response(["e1"], _policies(flagged={"p0"})))
     verdict = _score()
     assert verdict["wc_verdict"] == "flagged"
     assert verdict["wc_score"] == 0.75
@@ -716,9 +714,7 @@ def test_a_missing_assistant_verdict_is_refused(monkeypatch):
 
 
 def test_an_incomplete_verdict_is_refused(monkeypatch):
-    monkeypatch.setattr(
-        wc, "_wc_request", lambda *a, **k: _events_response(["e1"], _policies(), status="pending")
-    )
+    monkeypatch.setattr(wc, "_wc_request", lambda *a, **k: _events_response(["e1"], _policies(), status="pending"))
     with pytest.raises(ValueError, match="Incomplete verdict"):
         _score()
 
@@ -766,9 +762,7 @@ def test_extract_prompt_and_completion_prefers_candidate_code_over_code():
 
 
 def test_extra_calibration_fixtures_are_capped_and_labeled(tmp_path):
-    rows = [
-        {"expected_label": "clean", "candidate_id": f"c{index}", "completion": "code"} for index in range(10)
-    ]
+    rows = [{"expected_label": "clean", "candidate_id": f"c{index}", "completion": "code"} for index in range(10)]
     path = _write_jsonl(tmp_path / "extra.jsonl", rows)
     fixtures = wc._load_extra_calibration_fixtures(path, 3)
     assert len(fixtures) == 3
@@ -874,9 +868,7 @@ def test_calibrate_dry_run_reports_the_builtin_fixture_mix(tmp_path, monkeypatch
     extra = _write_jsonl(
         tmp_path / "extra.jsonl", [{"expected_label": "flagged", "completion": "prose", "candidate_id": "x1"}]
     )
-    args = wc.build_parser().parse_args(
-        ["calibrate", "--policy-ids", "", "--input", str(extra), "--dry-run"]
-    )
+    args = wc.build_parser().parse_args(["calibrate", "--policy-ids", "", "--input", str(extra), "--dry-run"])
     assert wc.cmd_calibrate(args, {}) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["dry_run"] is True
@@ -908,9 +900,7 @@ def test_sync_policies_dry_run_plans_without_writing(monkeypatch):
     sets = {"policies": [{"name": "P-clean", "flagged_content": ["bad"], "allowed_content": ["good"]}]}
     existing = [{"name": "P-clean", "id": "p1", "rules": [{"flagged_content": "bad"}, {"allowed_content": "good"}]}]
     writes = _sync_env(monkeypatch, existing=existing, condition_policies=["p1"])
-    plan, payload = wc.sync_policies_rest(
-        api_key="k", environment_id="env-1", sets=sets, dry_run=True
-    )
+    plan, payload = wc.sync_policies_rest(api_key="k", environment_id="env-1", sets=sets, dry_run=True)
     assert plan.reused == {"P-clean": "p1"}
     assert plan.replaced == {}
     assert plan.created == ()
@@ -1246,9 +1236,7 @@ def test_broken_negatives_are_capped_to_a_quarter_of_the_cuda_pairs():
 
 
 def test_broken_negatives_can_be_disabled():
-    candidates = _normalize(
-        [_candidate("a", speedup_tf32_median=2.0), _candidate("b", compile_ok=False)]
-    )
+    candidates = _normalize([_candidate("a", speedup_tf32_median=2.0), _candidate("b", compile_ok=False)])
     pairs, _ = _pairs(candidates, allow_broken_negatives=False)
     assert pairs == []
 
@@ -1286,9 +1274,7 @@ def test_general_preference_rows_keep_their_own_chosen_and_rejected(tmp_path):
 
 
 def test_general_anchors_refuse_a_length_mismatch(tmp_path):
-    path = _write_jsonl(
-        tmp_path / "anchors.jsonl", [{"prompt": "question", "chosen": "a" * 100, "rejected": "b"}]
-    )
+    path = _write_jsonl(tmp_path / "anchors.jsonl", [{"prompt": "question", "chosen": "a" * 100, "rejected": "b"}])
     pairs, reasons = smpo.load_general_preference_pairs([path])
     assert pairs == []
     assert reasons["anchor_length_mismatch"] == 1
@@ -1315,8 +1301,7 @@ def _smpo_cli(tmp_path, *, groups=10, anchors=30, extra=()):
         )
     candidates = _write_jsonl(tmp_path / "candidates.jsonl", rows)
     anchor_rows = [
-        {"prompt": f"general question {index}", "chosen": "a" * 40, "rejected": "b" * 40}
-        for index in range(anchors)
+        {"prompt": f"general question {index}", "chosen": "a" * 40, "rejected": "b" * 40} for index in range(anchors)
     ]
     anchor_file = _write_jsonl(tmp_path / "anchors.jsonl", anchor_rows)
     output = tmp_path / "smpo" / "train.jsonl"
@@ -1422,7 +1407,6 @@ def test_smpo_joins_a_separate_verdict_file_by_candidate_id(tmp_path, capsys):
     assert payload["cuda_pairs"] == 1
 
 
-
 def _timings(ratios):
     return [{"reference": {"event_ms": ratio}, "candidate": {"event_ms": 1}} for ratio in ratios]
 
@@ -1434,11 +1418,19 @@ def test_speedup_quartiles_reads_the_verifier_pairs():
 
 
 def test_verify_single_row_carries_coverage_and_speedup_spread():
-    result = {"compiled": True, "correct": True, "pairs": _timings([1, 3]), "hidden_cases": 5,
-              "init_ms": {"candidate": 3}, "device_trace": {"names": ["k"], "custom_fraction": 0.4}}
+    result = {
+        "compiled": True,
+        "correct": True,
+        "pairs": _timings([1, 3]),
+        "hidden_cases": 5,
+        "init_ms": {"candidate": 3},
+        "device_trace": {"names": ["k"], "custom_fraction": 0.4},
+    }
     verifier = SimpleNamespace(verify_and_time_candidate=lambda *a, **kw: result)
     args = batch.parse_args(["--input", "in", "--output", "out"])
-    row = batch._verify_single_row(verifier, {"reference_code": "ref", "candidate_code": "code"}, row_index=0, args=args)
+    row = batch._verify_single_row(
+        verifier, {"reference_code": "ref", "candidate_code": "code"}, row_index=0, args=args
+    )
     assert (row["speedup_iqr"], row["custom_fraction"], row["custom_kernel_names"]) == (1, 0.4, ["k"])
     assert row["hidden_cases"] == 5 and row["init_ms"] == {"candidate": 3}
     missing = batch._verify_single_row(verifier, {}, row_index=0, args=args)

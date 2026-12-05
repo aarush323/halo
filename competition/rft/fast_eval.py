@@ -21,8 +21,9 @@ import torch  # noqa: E402
 # src.eval evaluates ``torch.cuda.current_device()`` as a default argument at import, which creates a CUDA context.
 # A worker imports while the other one times its kernel, so return the same value (0) without touching the GPU.
 _current_device, torch.cuda.current_device = torch.cuda.current_device, lambda: 0
-import scripts.eval_from_generations as upstream  # noqa: E402
 from src.eval import KernelExecResult  # noqa: E402
+
+import scripts.eval_from_generations as upstream  # noqa: E402
 
 torch.cuda.current_device = _current_device
 
@@ -39,8 +40,9 @@ def _evaluate(lock, work, config, dataset, run_dir):
 def _failed(status, config, problem_id, sample_id, **extra):
     # Upstream's remove_cache_dir means to drop this sample's build but deletes the whole build root, which
     # would throw away every build that build_cache compiled ahead. Builds never change a score.
-    shutil.rmtree(Path(config.kernel_eval_build_dir, config.run_name, str(problem_id), str(sample_id)),
-                  ignore_errors=True)
+    shutil.rmtree(
+        Path(config.kernel_eval_build_dir, config.run_name, str(problem_id), str(sample_id)), ignore_errors=True
+    )
     return KernelExecResult(compiled=True, correctness=False, metadata={"eval_status": status, **extra})
 
 
@@ -54,8 +56,14 @@ def batch_eval(total_work, config, curr_level_dataset, run_dir, eval_file_path):
         lock = ctx.Manager().Lock()
         with ctx.Pool(2, maxtasksperchild=1) as pool:
             pending = [
-                (p, s, pool.apply_async(_evaluate, (lock, upstream.WorkArgs(p, s, torch.device("cuda:0")),
-                                                    config, curr_level_dataset, run_dir)))
+                (
+                    p,
+                    s,
+                    pool.apply_async(
+                        _evaluate,
+                        (lock, upstream.WorkArgs(p, s, torch.device("cuda:0")), config, curr_level_dataset, run_dir),
+                    ),
+                )
                 for p, s in work
             ]
             work = []
@@ -71,7 +79,7 @@ def batch_eval(total_work, config, curr_level_dataset, run_dir, eval_file_path):
                     print(f"[WARNING] Evaluation TIMED OUT for Problem ID: {p}, Sample ID: {s}", flush=True)
                     # The hung worker holds the lock: stop both workers, then requeue the rest.
                     pool.terminate()
-                    work = [(q, t) for q, t, _ in pending[i + 1:]]
+                    work = [(q, t) for q, t, _ in pending[i + 1 :]]
                     result = _failed("timeout", config, p, s, timeout_s=config.timeout)
                 except Exception as e:
                     print(f"[ERROR] Evaluation FAILED for Problem ID: {p}, Sample ID: {s}: {e}", flush=True)

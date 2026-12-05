@@ -4999,9 +4999,7 @@ def assert_registries_disjoint(max_jaccard: float | None = None) -> None:
     for split in SPLITS:
         for family in _REGISTRIES[split]:
             if family.family_id in seen_ids:
-                raise ValueError(
-                    f"family id {family.family_id!r} appears in {seen_ids[family.family_id]} and {split}"
-                )
+                raise ValueError(f"family id {family.family_id!r} appears in {seen_ids[family.family_id]} and {split}")
             seen_ids[family.family_id] = split
             if family.bottleneck_class not in BOTTLENECK_CLASSES:
                 raise ValueError(f"{family.family_id}: unknown bottleneck class {family.bottleneck_class}")
@@ -5012,8 +5010,7 @@ def assert_registries_disjoint(max_jaccard: float | None = None) -> None:
             prior = seen_sig.get(signature)
             if prior is not None:
                 raise ValueError(
-                    f"topology signature of {family.family_id} ({split}) duplicates "
-                    f"{prior[0]} ({prior[1]})"
+                    f"topology signature of {family.family_id} ({split}) duplicates {prior[0]} ({prior[1]})"
                 )
             seen_sig[signature] = (family.family_id, split)
             variants = {
@@ -5098,7 +5095,11 @@ def validate_execution(source: str) -> dict:
                 )
     if drifted:
         raise ValueError("backward produced NaN or Inf gradients")
-    return {"torch_cpu_checked": True, "output_shapes": [list(s) for s in shapes], "backward_checked": backward_checked}
+    return {
+        "torch_cpu_checked": True,
+        "output_shapes": [list(s) for s in shapes],
+        "backward_checked": backward_checked,
+    }
 
 
 def validate_problem(row: dict) -> dict:
@@ -5147,8 +5148,7 @@ def generate(out_dir: Path, validate: bool = True) -> dict:
             "problems": len(rows),
             "families": len(_REGISTRIES[split]),
             "bottleneck_classes": {
-                cls: sum(1 for f in _REGISTRIES[split] if f.bottleneck_class == cls)
-                for cls in BOTTLENECK_CLASSES
+                cls: sum(1 for f in _REGISTRIES[split] if f.bottleneck_class == cls) for cls in BOTTLENECK_CLASSES
             },
             "torch_cpu_checked": sum(1 for r in rows if r.get("validation", {}).get("torch_cpu_checked")),
             "sha256": digest,

@@ -28,14 +28,22 @@ def cpu_shard(index, rows, prefix, local_dir):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     remote, digest = upload(path, f"{prefix}/cpu_in{index}.jsonl")
     script, sdigest = upload(HERE / "cpu_compile.py", f"{prefix}/cpu_compile.py")
-    cmd = "\n".join([
-        "set -euo pipefail",
-        f"echo {shlex.quote(digest + '  ' + remote)} | sha256sum -c -",
-        f"echo {shlex.quote(sdigest + '  ' + script)} | sha256sum -c -",
-        f"python3 {script} {remote} /outputs/{prefix}/cpu{index} --workers 2 | tail -3",
-    ])
-    e.run_hf_job(name=f"gf-cpu-{prefix.split('/')[-1]}-{index}", flavor="cpu-upgrade", timeout="90m", cmd=cmd,
-                 failover=False, image=e.VERIFY_IMAGE)
+    cmd = "\n".join(
+        [
+            "set -euo pipefail",
+            f"echo {shlex.quote(digest + '  ' + remote)} | sha256sum -c -",
+            f"echo {shlex.quote(sdigest + '  ' + script)} | sha256sum -c -",
+            f"python3 {script} {remote} /outputs/{prefix}/cpu{index} --workers 2 | tail -3",
+        ]
+    )
+    e.run_hf_job(
+        name=f"gf-cpu-{prefix.split('/')[-1]}-{index}",
+        flavor="cpu-upgrade",
+        timeout="90m",
+        cmd=cmd,
+        failover=False,
+        image=e.VERIFY_IMAGE,
+    )
     status = local_dir / f"cpu_status{index}.json"
     e.pull_artifact(e.DEFAULT_BUCKET, f"{prefix}/cpu{index}/status.json", status)
     return json.loads(status.read_text())
@@ -66,18 +74,35 @@ def main():
     verify = e.build_verification_cmd(settings=SETTINGS, candidates=remote, report=report, timeout="40m")
     verify = verify.replace("--model /outputs/unused", f"--model {e.BASE_MODEL}")
     verify = verify.replace("--precompile-workers 8", "--precompile-workers 0 --cache-dir /tmp/kbcache")
-    unpack = [f"mkdir -p /tmp/kbcache && tar -xf /outputs/{args.prefix}/cpu{i}/cache.tar -C /tmp/kbcache "
-              f"--strip-components=1" for i in range(args.cpu_shards)]
-    cmd = "\n".join([f"echo {shlex.quote(digest + '  ' + remote)} | sha256sum -c -", *unpack,
-                     "ls /tmp/kbcache | wc -l", verify])
+    unpack = [
+        f"mkdir -p /tmp/kbcache && tar -xf /outputs/{args.prefix}/cpu{i}/cache.tar -C /tmp/kbcache "
+        f"--strip-components=1"
+        for i in range(args.cpu_shards)
+    ]
+    cmd = "\n".join(
+        [f"echo {shlex.quote(digest + '  ' + remote)} | sha256sum -c -", *unpack, "ls /tmp/kbcache | wc -l", verify]
+    )
     try:
-        e.run_hf_job(name=f"gf-gpu-{args.prefix.split('/')[-1]}", flavor="h200", timeout="40m", cmd=cmd,
-                     failover=False, image=e.VERIFY_IMAGE)
+        e.run_hf_job(
+            name=f"gf-gpu-{args.prefix.split('/')[-1]}",
+            flavor="h200",
+            timeout="40m",
+            cmd=cmd,
+            failover=False,
+            image=e.VERIFY_IMAGE,
+        )
     finally:
         e.pull_artifact(e.DEFAULT_BUCKET, f"{args.prefix}/grade.json", local / "grade.json")
     tasks = json.loads((local / "grade.json").read_text())["tasks"]
-    print(json.dumps({"graded": len(tasks), "correct": sum(bool(t.get("correct")) for t in tasks),
-                      "build_s_median": sorted(t.get("build_s") or 0 for t in tasks)[len(tasks) // 2]}))
+    print(
+        json.dumps(
+            {
+                "graded": len(tasks),
+                "correct": sum(bool(t.get("correct")) for t in tasks),
+                "build_s_median": sorted(t.get("build_s") or 0 for t in tasks)[len(tasks) // 2],
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

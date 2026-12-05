@@ -182,9 +182,7 @@ def test_verified_suite_is_197_tasks_excluding_degenerate_l2(tmp_path):
             (suite / level / f"{pid}_Task.py").write_text("# reference", encoding="utf-8")
     tasks = load_problems(tmp_path / "checkout")
     ids = [t["task_id"] for t in tasks]
-    expected = [f"level1/{i}" for i in range(1, 101)] + [
-        f"level2/{i}" for i in range(1, 101) if i not in {23, 80, 83}
-    ]
+    expected = [f"level1/{i}" for i in range(1, 101)] + [f"level2/{i}" for i in range(1, 101) if i not in {23, 80, 83}]
     assert len(tasks) == 197
     assert ids == expected
     assert {"level1/1", "level2/1", "level2/100"} <= set(ids)
@@ -201,16 +199,19 @@ def test_verified_suite_requires_the_full_197_id_range(tmp_path):
         load_problems(tmp_path / "checkout")
 
 
-@pytest.mark.parametrize(("raw", "expected"), [
-    ("plain answer", ("plain answer", "ok")),
-    ("before\n```python\ncode_a()\n```", ("code_a()", "ok")),
-    ("<|channel>thought\nhidden<channel|>```python\ncode_b()\n```", ("code_b()", "ok")),
-    ("<|channel>thought\nnever closed", ("", "unclosed_thought")),
-    ("<channel|>text<|channel>thought\nunfinished", ("", "unclosed_thought")),
-    ("```python\nfirst\n```\n```python\nsecond\n```", ("", "multiple_fences")),
-    ("stray fence ``` here", ("", "unclosed_fence")),
-    ("<eos>", ("", "empty")),
-])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("plain answer", ("plain answer", "ok")),
+        ("before\n```python\ncode_a()\n```", ("code_a()", "ok")),
+        ("<|channel>thought\nhidden<channel|>```python\ncode_b()\n```", ("code_b()", "ok")),
+        ("<|channel>thought\nnever closed", ("", "unclosed_thought")),
+        ("<channel|>text<|channel>thought\nunfinished", ("", "unclosed_thought")),
+        ("```python\nfirst\n```\n```python\nsecond\n```", ("", "multiple_fences")),
+        ("stray fence ``` here", ("", "unclosed_fence")),
+        ("<eos>", ("", "empty")),
+    ],
+)
 def test_extract_selects_the_final_channel_single_block_or_plain_text(raw, expected):
     assert _extract(raw) == expected
 
@@ -220,7 +221,7 @@ def test_dev_prompt_matches_training_wrapper_and_preserves_stripped_sources(tmp_
     row = build_problem(family, 0, "dev")
     path = tmp_path / "dev.jsonl"
     path.write_text(json.dumps(row))
-    task, = load_problems(path)
+    (task,) = load_problems(path)
     prompt = eval_kernels._prompt(task, "cuda")
     assert prompt == eval_kernels.build_direct_cuda_prompt(row["reference_code"])
     assert prompt.count("REFERENCE ARCHITECTURE (model.py)") == prompt.count("OUTPUT CONTRACT (exact") == 1
@@ -247,6 +248,7 @@ def test_tool_parser_rejects_stray_markers_and_discards_unfinished_thoughts():
 def test_sentinel_pairing_requires_identical_unique_ids(other_ids):
     def report(ids):
         return {"per_item": [{"sentinel_id": item} for item in ids]}
+
     for before, after in [(other_ids, ["a", "b"]), (["a", "b"], other_ids)]:
         with pytest.raises(ValueError, match="unique sentinel_id"):
             eval_general.compute_paired_diff(report(before), report(after))
@@ -401,6 +403,7 @@ def _stub_loader_modules(monkeypatch, recorder, base_id, hub_adapter=False):
         from_pretrained=lambda mid, token=None: SimpleNamespace(vision_config=object())
     )
     transformers_mod.AutoTokenizer = SimpleNamespace(from_pretrained=lambda mid, token=None: tokenizer)
+
     def _stub_model(loader_name):
         model = SimpleNamespace(loader=loader_name)
         model.eval = lambda: recorder.calls.append("eval")
@@ -576,7 +579,18 @@ def test_generation_checkpoints_batched_diagnostics_and_releases_before_verifica
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     monkeypatch.setattr(eval_kernels, "_load_model_and_tokenizer", load)
     monkeypatch.setattr(eval_kernels, "verify_and_time_candidate", verify)
-    argv = ["--problems", str(problems), "--seed", "4", "--output", str(output), "--batch-size", "2", "--max-new-tokens", "3"]
+    argv = [
+        "--problems",
+        str(problems),
+        "--seed",
+        "4",
+        "--output",
+        str(output),
+        "--batch-size",
+        "2",
+        "--max-new-tokens",
+        "3",
+    ]
     assert _run_eval_kernels(monkeypatch, argv) == 0
     rows = json.loads(output.read_text())["tasks"]
     assert [r["raw_completion"] for r in rows] == ["code<eos>", "<|channel>thoughtcodecode"]
@@ -632,12 +646,19 @@ def test_kernel_eval_checkpoints_every_finished_problem(tmp_path, monkeypatch):
     assert not output.exists()
 
 
-@pytest.mark.parametrize(("resume", "changed", "regenerated"), [
-    (True, [], []), (False, [], ["dev/0", "dev/1"]), (True, ["--seed", "99"], ["dev/0", "dev/1"]),
-    (True, ["--model", "other"], ["dev/0", "dev/1"]), (True, ["--dialect", "triton"], ["dev/0", "dev/1"]),
-    (True, ["--enable-thinking", "true"], ["dev/0", "dev/1"]),
-    (True, ["--max-new-tokens", "8"], ["dev/0", "dev/1"]), (True, ["prompt"], ["dev/1"]),
-])
+@pytest.mark.parametrize(
+    ("resume", "changed", "regenerated"),
+    [
+        (True, [], []),
+        (False, [], ["dev/0", "dev/1"]),
+        (True, ["--seed", "99"], ["dev/0", "dev/1"]),
+        (True, ["--model", "other"], ["dev/0", "dev/1"]),
+        (True, ["--dialect", "triton"], ["dev/0", "dev/1"]),
+        (True, ["--enable-thinking", "true"], ["dev/0", "dev/1"]),
+        (True, ["--max-new-tokens", "8"], ["dev/0", "dev/1"]),
+        (True, ["prompt"], ["dev/1"]),
+    ],
+)
 def test_kernel_eval_resumes_only_matching_evidence(tmp_path, monkeypatch, resume, changed, regenerated):
     problems = _kernel_problems(tmp_path, 2)
     output = tmp_path / "eval.json"
@@ -657,6 +678,7 @@ def test_kernel_eval_resumes_only_matching_evidence(tmp_path, monkeypatch, resum
         problems.write_text(problems.read_text().replace("prompt 1", "modified 1"))
         changed = []
     seen, verified = [], []
+
     def verify(reference, code, **kwargs):
         verified.append(code)
         return _kernel_verdict()
@@ -676,10 +698,13 @@ def test_kernel_eval_resume_flag_without_a_checkpoint_runs_every_problem(tmp_pat
     seen = []
     _stub_kernel_eval(monkeypatch, lambda reference, code, **kwargs: _kernel_verdict(), seen)
 
-    assert _run_eval_kernels(
-        monkeypatch,
-        ["--problems", str(problems), "--seed", "7", "--resume", "--output", str(output)],
-    ) == 0
+    assert (
+        _run_eval_kernels(
+            monkeypatch,
+            ["--problems", str(problems), "--seed", "7", "--resume", "--output", str(output)],
+        )
+        == 0
+    )
     assert seen == ["dev/0", "dev/1", "dev/2"]
     assert json.loads(output.read_text(encoding="utf-8"))["metrics"]["tasks"] == 3
     assert not eval_kernels.checkpoint_path(output).exists()

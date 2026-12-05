@@ -87,8 +87,12 @@ def audit_render_lengths(rows: list[dict[str, Any]], tokenizer: Any) -> dict[str
     counts = {"prompts_over_4096": 0, "full_renders_over_8192": 0}
     for row in rows:
         messages = conversation.parse_tool_call_arguments(row["messages"])
-        kwargs = {"chat_template": template, "tools": conversation.resolve_row_tools(row, "tools"),
-                  "tokenize": True, "return_dict": False}
+        kwargs = {
+            "chat_template": template,
+            "tools": conversation.resolve_row_tools(row, "tools"),
+            "tokenize": True,
+            "return_dict": False,
+        }
         last = max(i for i, msg in enumerate(messages) if msg["role"] == "assistant")
         prompt = tokenizer.apply_chat_template(messages[:last], add_generation_prompt=True, **kwargs)
         full = tokenizer.apply_chat_template(messages, add_generation_prompt=False, **kwargs)
@@ -285,7 +289,9 @@ def _metric(row: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-_CONTROL_STRING = re.compile(r"<\|(?:turn|channel|tool_call|tool_response|tool)>|<(?:turn|channel|tool_call|tool_response|tool)\|>|<\|think\|>|<bos>|<eos>")
+_CONTROL_STRING = re.compile(
+    r"<\|(?:turn|channel|tool_call|tool_response|tool)>|<(?:turn|channel|tool_call|tool_response|tool)\|>|<\|think\|>|<bos>|<eos>"
+)
 
 
 def kernel_row_problems(row: dict[str, Any]) -> list[str]:
@@ -430,18 +436,30 @@ def build_sft_dataset(
     """Assemble the token-weighted CUDA and four-domain anchor mix."""
     contrastive_ids = {id(row) for row in contrastive_rows}
     direct_pool = collect_pool(
-        order_kernel_rows(direct_rows + contrastive_rows), split="train", source_dataset=DEFAULT_SOURCE,
-        retention_reason=lambda row: "verified_contrastive_k3_win" if id(row) in contrastive_ids else "verified_direct_win",
+        order_kernel_rows(direct_rows + contrastive_rows),
+        split="train",
+        source_dataset=DEFAULT_SOURCE,
+        retention_reason=lambda row: "verified_contrastive_k3_win"
+        if id(row) in contrastive_ids
+        else "verified_direct_win",
         count_tokens=count_tokens,
     )
-    direct_pool.extend(collect_pool(
-        order_kernel_rows(cudallm_rows), split="train", source_dataset="sft_cuda_llm_r1",
-        retention_reason="cudallm_verified" if cudallm_verified else "cudallm_unverified_pool",
-        count_tokens=count_tokens, verified=cudallm_verified,
-    ))
+    direct_pool.extend(
+        collect_pool(
+            order_kernel_rows(cudallm_rows),
+            split="train",
+            source_dataset="sft_cuda_llm_r1",
+            retention_reason="cudallm_verified" if cudallm_verified else "cudallm_unverified_pool",
+            count_tokens=count_tokens,
+            verified=cudallm_verified,
+        )
+    )
     repair_pool = collect_pool(
-        order_kernel_rows(repair_rows), split="train", source_dataset=DEFAULT_SOURCE,
-        retention_reason="verified_repair_win", count_tokens=count_tokens,
+        order_kernel_rows(repair_rows),
+        split="train",
+        source_dataset=DEFAULT_SOURCE,
+        retention_reason="verified_repair_win",
+        count_tokens=count_tokens,
     )
 
     anchors_by_domain: dict[str, list[dict[str, Any]]] = {d: [] for d in ANCHOR_DOMAINS}
@@ -479,7 +497,9 @@ def build_sft_dataset(
     for domain in ANCHOR_DOMAINS:
         anchors = select_to_budget(anchors_by_domain[domain], anchor_budget_each)
         selected.extend(anchors)
-        anchor_fill[domain] = sum(r["assistant_tokens"] for r in anchors) / anchor_budget_each if anchor_budget_each else 1.0
+        anchor_fill[domain] = (
+            sum(r["assistant_tokens"] for r in anchors) / anchor_budget_each if anchor_budget_each else 1.0
+        )
 
     total_tokens = sum(r["assistant_tokens"] for r in selected)
     stats = {

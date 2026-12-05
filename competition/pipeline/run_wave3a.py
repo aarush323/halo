@@ -97,11 +97,7 @@ BULK_STAGES: tuple[str, ...] = (
     "sft",
 )
 
-DEFAULT_BULK_WEIGHTS = (
-    "deepseek-ai/DeepSeek-V4-Pro-0813:2,"
-    "deepseek-ai/DeepSeek-V4.1-Flash-1017:2,"
-    "zai-org/GLM-5.4:2"
-)
+DEFAULT_BULK_WEIGHTS = "deepseek-ai/DeepSeek-V4-Pro-0813:2,deepseek-ai/DeepSeek-V4.1-Flash-1017:2,zai-org/GLM-5.4:2"
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +587,11 @@ def load_cudallm_responses(path: Path = CUDALLM_RAW) -> list[str]:
 
 
 def convert_cudallm_for_verifier(
-    input_path: Path, out_path: Path, responses: list[str] | None = None, *, max_rows: int = 1200,
+    input_path: Path,
+    out_path: Path,
+    responses: list[str] | None = None,
+    *,
+    max_rows: int = 1200,
 ) -> tuple[int, dict[str, dict[str, Any]]]:
     """Convert cleaned cudaLLM JSONL into batch_verify_h200.py input JSONL."""
     raw_rows = _read_jsonl(input_path)
@@ -633,8 +633,12 @@ def convert_cudallm_for_verifier(
         by_id[verifier_row["candidate_id"]] = original
         if group:
             remaining.append(group)
-    LOGGER.info("cudaLLM: selected %d rows across %d ops groups, skipped %d missing code/reference",
-                len(verifier_rows), len(groups), skipped)
+    LOGGER.info(
+        "cudaLLM: selected %d rows across %d ops groups, skipped %d missing code/reference",
+        len(verifier_rows),
+        len(groups),
+        skipped,
+    )
     count = _write_jsonl(out_path, verifier_rows)
     return count, by_id
 
@@ -642,7 +646,9 @@ def convert_cudallm_for_verifier(
 def _approx_speedup_iqr(row: dict[str, Any]) -> float | None:
     """Speedup IQR from the two time IQRs: speedup * sqrt((iqr_r / t_r)^2 + (iqr_c / t_c)^2)."""
     values = [row.get(k) for k in ("speedup", "reference_ms", "reference_iqr_ms", "candidate_ms", "candidate_iqr_ms")]
-    if not all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in values) or not (values[1] and values[3]):
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in values) or not (
+        values[1] and values[3]
+    ):
         return None
     speedup, ref_ms, ref_iqr, cand_ms, cand_iqr = values
     return round(speedup * math.hypot(ref_iqr / ref_ms, cand_iqr / cand_ms), 6)
@@ -697,7 +703,8 @@ def enrich_verified_rows(
             "teacher_model": cand.get("teacher_model") or cand.get("model"),
             "usd_est": cand.get("usd_est"),
             "graph_family_id": task.get("graph_family_id") or cand.get("graph_family_id") or tid,
-            "source_dataset": cand.get("source_dataset") or task.get("source_dataset")
+            "source_dataset": cand.get("source_dataset")
+            or task.get("source_dataset")
             or ("sft_cuda_llm_r1" if kind == "cudallm" else "kernelbench-op-graphs"),
         }
         if kind == "repair":
@@ -1072,7 +1079,9 @@ def _rank_bakeoff_teachers(
         )
     ranking.sort(key=lambda r: (r["fast_1x_per_usd"], r["fast_1x_count"], r["correct_4dist_pct"]), reverse=True)
     top_teachers = [r["teacher"] for r in ranking[:3] if r["fast_1x_count"] > 0]
-    recommended_weights = ",".join(f"{m}:{3 - i}" for i, m in enumerate(top_teachers)) if top_teachers else DEFAULT_BULK_WEIGHTS
+    recommended_weights = (
+        ",".join(f"{m}:{3 - i}" for i, m in enumerate(top_teachers)) if top_teachers else DEFAULT_BULK_WEIGHTS
+    )
     return {
         "ranking": ranking,
         "recommended_teacher_weights": recommended_weights,
@@ -1291,7 +1300,9 @@ def _run_sft_build(args: argparse.Namespace) -> dict[str, Any]:
         contrastive_path, f"{BUCKET_INPUT_PREFIX}/sft/verified_contrastive.jsonl", dry_run=args.dry_run
     )
     in_cudallm = stage_to_bucket(cudallm_path, f"{BUCKET_INPUT_PREFIX}/sft/{cudallm_path.name}", dry_run=args.dry_run)
-    in_anchors = stage_to_bucket(anchors_path, f"{BUCKET_INPUT_PREFIX}/sft/anchors_4domains.jsonl", dry_run=args.dry_run)
+    in_anchors = stage_to_bucket(
+        anchors_path, f"{BUCKET_INPUT_PREFIX}/sft/anchors_4domains.jsonl", dry_run=args.dry_run
+    )
 
     remote_out_dir = f"/outputs/{BUCKET_OUTPUT_PREFIX}/sft"
     remote_smpo = f"/outputs/{BUCKET_OUTPUT_PREFIX}/sft/smpo_seed_pairs.jsonl"
@@ -1317,7 +1328,9 @@ def _run_sft_build(args: argparse.Namespace) -> dict[str, Any]:
         dry_run=args.dry_run,
         hf_cap_usd=args.max_hf_usd,
     )
-    pull_from_bucket(f"{BUCKET_OUTPUT_PREFIX}/sft/train.jsonl", out_dir / "train.jsonl", bucket=actual_bucket, dry_run=args.dry_run)
+    pull_from_bucket(
+        f"{BUCKET_OUTPUT_PREFIX}/sft/train.jsonl", out_dir / "train.jsonl", bucket=actual_bucket, dry_run=args.dry_run
+    )
     pull_from_bucket(
         f"{BUCKET_OUTPUT_PREFIX}/sft/smpo_seed_pairs.jsonl",
         smpo_out,
@@ -1405,7 +1418,9 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             parallel_shards=args.parallel_shards,
         )
         if not args.dry_run:
-            enrich_verified_rows(vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_direct.jsonl", kind="direct")
+            enrich_verified_rows(
+                vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_direct.jsonl", kind="direct"
+            )
         stage_results["stages"]["verify-direct"] = {"verified_rows": len(vrows)}
 
     # Stage 3: turn-2 repair
@@ -1466,7 +1481,9 @@ def cmd_bulk_data(args: argparse.Namespace) -> dict[str, Any]:
             parallel_shards=args.parallel_shards,
         )
         if not args.dry_run:
-            enrich_verified_rows(vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_repair.jsonl", kind="repair")
+            enrich_verified_rows(
+                vrows, cands_by_id, tasks_by_id, TEACHERS_DIR / "verified_repair.jsonl", kind="repair"
+            )
         stage_results["stages"]["verify-repair"] = {"verified_rows": len(vrows)}
 
     # Stage 5: contrastive K3 synthesis
@@ -1604,7 +1621,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_cl.add_argument("--timeout", default="4h")
     p_cl.add_argument("--dry-run", action="store_true")
 
-    p_bk = sub.add_parser("bulk-data", help="Run resumable generate -> verify -> repair -> contrastive -> SFT pipeline")
+    p_bk = sub.add_parser(
+        "bulk-data", help="Run resumable generate -> verify -> repair -> contrastive -> SFT pipeline"
+    )
     p_bk.add_argument("--tasks", default=str(DEFAULT_TRAIN_TASKS))
     p_bk.add_argument("--teacher-weights", default=None)
     p_bk.add_argument("--threads", type=int, default=8)

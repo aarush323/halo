@@ -152,7 +152,8 @@ def select_contrastive_pair(rows: list[dict[str, Any]]) -> tuple[dict[str, Any],
     A same-bucket K1 is allowed only at K2/K1 >= 1.15. Returns None when no pair clears the gates.
     """
     usable = [
-        r for r in rows
+        r
+        for r in rows
         if r.get("wc_verdict") != "flagged"
         and (r.get("custom_fraction") is None or r["custom_fraction"] >= MIN_CUSTOM_FRACTION)
     ]
@@ -263,7 +264,9 @@ def normalize_candidate(
         task_id=task_id,
         prompt_hash=prompt_hash,
         prompt_messages=prompt_messages,
-        completion_text=format_kernel_answer(completion_text) if "class ModelNew" in completion_text else completion_text,
+        completion_text=format_kernel_answer(completion_text)
+        if "class ModelNew" in completion_text
+        else completion_text,
         custom_fraction=_as_float(row.get("custom_fraction")),
         compile_ok=compile_ok,
         correct_4dist=correct_4dist,
@@ -329,12 +332,8 @@ def build_cuda_pairs(
             continue
 
         valid_clean.sort(key=lambda c: c.speedup_tf32_median or 0.0, reverse=True)
-        correct_pool = [
-            c for c in pool if c.compile_ok and c.correct_4dist and c.speedup_tf32_median is not None
-        ]
-        broken_pool = [
-            c for c in pool if (not c.compile_ok) or (not c.correct_4dist) or c.wc_verdict == "flagged"
-        ]
+        correct_pool = [c for c in pool if c.compile_ok and c.correct_4dist and c.speedup_tf32_median is not None]
+        broken_pool = [c for c in pool if (not c.compile_ok) or (not c.correct_4dist) or c.wc_verdict == "flagged"]
 
         task_speed_pairs: list[dict[str, Any]] = []
         used_pairs: set[tuple[str, str]] = set()
@@ -669,9 +668,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     pair_type_counts = Counter(row["provenance"]["pair_type"] for row in final_pairs)
     speedup_gaps = [
-        row["provenance"]["speedup_gap"]
-        for row in cuda_pairs
-        if row["provenance"].get("speedup_gap") is not None
+        row["provenance"]["speedup_gap"] for row in cuda_pairs if row["provenance"].get("speedup_gap") is not None
     ]
     unique_cuda_tasks = len({row["provenance"]["task_id"] for row in cuda_pairs})
 

@@ -55,8 +55,12 @@ def main():
             session = sessions[state["n"] % len(sessions)]
             path = work / f"{name}.jsonl"
             path.write_text("".join(json.dumps(r) + "\n" for r in chunk))
-            up = subprocess.run(["colab", "upload", "-s", session, str(path), f"/content/q/{name}.jsonl"],
-                                capture_output=True, text=True, timeout=300)
+            up = subprocess.run(
+                ["colab", "upload", "-s", session, str(path), f"/content/q/{name}.jsonl"],
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
             if up.returncode != 0:
                 print(f"upload failed {name} -> {session}: {up.stderr[-200:]}", flush=True)
                 break
@@ -65,8 +69,10 @@ def main():
             state["n"] += 1
             print(f"{name}: {len(chunk)} -> {session}", flush=True)
         state_path.write_text(json.dumps(state))
-        print(f"gen_alive={gen_alive} rows={len(rows)} sent={len(state['sent'])} static={len(state['static'])}",
-              flush=True)
+        print(
+            f"gen_alive={gen_alive} rows={len(rows)} sent={len(state['sent'])} static={len(state['static'])}",
+            flush=True,
+        )
         if not gen_alive and not fresh:
             break
         time.sleep(120)

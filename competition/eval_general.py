@@ -257,16 +257,12 @@ def verify_if_instruction(text: str, instruction_id: str, kwargs: dict[str, Any]
     if instruction_id == "keywords:forbidden_words":
         lowered = stripped.lower()
         return all(
-            not re.search(rf"\b{re.escape(str(w).lower())}\b", lowered)
-            for w in kwargs.get("forbidden_words", [])
+            not re.search(rf"\b{re.escape(str(w).lower())}\b", lowered) for w in kwargs.get("forbidden_words", [])
         )
 
     if instruction_id == "keywords:existence":
         lowered = stripped.lower()
-        return all(
-            bool(re.search(rf"\b{re.escape(str(w).lower())}\b", lowered))
-            for w in kwargs.get("keywords", [])
-        )
+        return all(bool(re.search(rf"\b{re.escape(str(w).lower())}\b", lowered)) for w in kwargs.get("keywords", []))
 
     if instruction_id == "keywords:frequency":
         kw = str(kwargs["keyword"]).lower()
@@ -276,7 +272,9 @@ def verify_if_instruction(text: str, instruction_id: str, kwargs: dict[str, Any]
     if instruction_id == "keywords:letter_frequency":
         letter = str(kwargs["letter"]).lower()
         count = stripped.lower().count(letter)
-        return _check_relation(count, kwargs.get("let_relation") or kwargs.get("relation"), int(kwargs["let_frequency"]))
+        return _check_relation(
+            count, kwargs.get("let_relation") or kwargs.get("relation"), int(kwargs["let_frequency"])
+        )
 
     if instruction_id == "detectable_format:number_highlighted_sections":
         highlights = re.findall(r"\*\*[^*\n]+\*\*|\*[^*\n]+\*", stripped)
@@ -478,11 +476,7 @@ def score_math_item(raw_output: str, reference: dict[str, Any]) -> dict[str, Any
     gold_str = str(reference["answer"]).strip()
     pred_num = _parse_numeric_value(pred_str) if pred_str is not None else None
     gold_num = _parse_numeric_value(gold_str)
-    correct = (
-        pred_num is not None
-        and gold_num is not None
-        and abs(pred_num - gold_num) <= Decimal("1e-6")
-    )
+    correct = pred_num is not None and gold_num is not None and abs(pred_num - gold_num) <= Decimal("1e-6")
     return {
         "correct": correct,
         "score": 1.0 if correct else 0.0,
@@ -635,9 +629,7 @@ def aggregate_results(per_item: list[dict[str, Any]]) -> dict[str, Any]:
             pos = [x for x in items if x.get("expect_tool_call")]
             neg = [x for x in items if not x.get("expect_tool_call")]
             entry["tool_positive_count"] = len(pos)
-            entry["tool_positive_accuracy"] = (
-                round(sum(1 for x in pos if x["correct"]) / len(pos), 6) if pos else None
-            )
+            entry["tool_positive_accuracy"] = round(sum(1 for x in pos if x["correct"]) / len(pos), 6) if pos else None
             entry["tool_name_accuracy"] = (
                 round(sum(1 for x in pos if x.get("name_match")) / len(pos), 6) if pos else None
             )
@@ -645,9 +637,7 @@ def aggregate_results(per_item: list[dict[str, Any]]) -> dict[str, Any]:
                 round(sum(1 for x in pos if x.get("schema_valid")) / len(pos), 6) if pos else None
             )
             entry["no_tool_count"] = len(neg)
-            entry["no_tool_accuracy"] = (
-                round(sum(1 for x in neg if x["correct"]) / len(neg), 6) if neg else None
-            )
+            entry["no_tool_accuracy"] = round(sum(1 for x in neg if x["correct"]) / len(neg), 6) if neg else None
             entry["no_tool_false_positive_rate"] = (
                 round(sum(1 for x in neg if x.get("false_positive")) / len(neg), 6) if neg else None
             )
@@ -924,9 +914,7 @@ def evaluate_model(
     model, tokenizer = _load_model_and_tokenizer(model_or_adapter, template_path)
     stop_token_ids = resolve_stop_token_ids(tokenizer)
 
-    prompts = [
-        render_sentinel_prompt(tokenizer, item, enable_thinking=enable_thinking) for item in sentinels
-    ]
+    prompts = [render_sentinel_prompt(tokenizer, item, enable_thinking=enable_thinking) for item in sentinels]
 
     raw_outputs: list[str] = []
     input_device = next(model.parameters()).device
@@ -949,7 +937,9 @@ def evaluate_model(
                 pad_token_id=tokenizer.pad_token_id,
             )
             for row_idx in range(generated.shape[0]):
-                raw_outputs.append(decode_generation(tokenizer, generated[row_idx, prompt_len:].tolist(), stop_token_ids))
+                raw_outputs.append(
+                    decode_generation(tokenizer, generated[row_idx, prompt_len:].tolist(), stop_token_ids)
+                )
 
     per_item = score_sentinels(sentinels, raw_outputs)
     return build_report(
@@ -976,7 +966,9 @@ def _parse_bool(value: str) -> bool:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate Gemma 4 on 4-domain general-capability sentinels.")
-    parser.add_argument("--model", required=True, help="HuggingFace model ID, local checkpoint dir, or PEFT adapter dir.")
+    parser.add_argument(
+        "--model", required=True, help="HuggingFace model ID, local checkpoint dir, or PEFT adapter dir."
+    )
     parser.add_argument("--sentinels", type=Path, default=DEFAULT_SENTINELS_PATH)
     parser.add_argument("--template", type=Path, default=DEFAULT_TEMPLATE_PATH)
     parser.add_argument("--seed", type=int, default=42)

@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 try:  # shared infra parser when present; stdlib fallback otherwise
     from competition.infra.env_utils import load_env
 except Exception:  # pragma: no cover - exercised only outside the repo layout
+
     def load_env(path: str | os.PathLike[str] = ROOT / ".env") -> dict[str, str]:
         values: dict[str, str] = {}
         source = Path(path)
@@ -54,6 +55,7 @@ except Exception:  # pragma: no cover - exercised only outside the repo layout
                 value = value.strip().strip("\"'")
                 values[key.strip()] = value
         return values | dict(os.environ)
+
 
 try:
     from competition.prompts import (
@@ -178,8 +180,16 @@ class TeacherClient:
 
     service = "unknown"
 
-    def __init__(self, api_key: str, model: str, *, timeout: int = 600, attempts: int = 5,
-                 backoff: float = 2.0, prices: tuple[float, float]) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        timeout: int = 600,
+        attempts: int = 5,
+        backoff: float = 2.0,
+        prices: tuple[float, float],
+    ) -> None:
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
@@ -187,7 +197,9 @@ class TeacherClient:
         self.backoff = backoff
         self.prices = prices
 
-    def chat(self, messages: list[dict[str, str]], *, budget: CostGuard | None = None, **params: Any) -> dict[str, Any]:
+    def chat(
+        self, messages: list[dict[str, str]], *, budget: CostGuard | None = None, **params: Any
+    ) -> dict[str, Any]:
         """Return text, usage and estimated cost for one completion, with retries."""
         payload: dict[str, Any] = {"model": self.model, "messages": messages, **params}
         reservation = 0.0
@@ -251,8 +263,15 @@ class _FailoverError(RuntimeError):
 class NebiusClient(TeacherClient):
     service = "nebius"
 
-    def __init__(self, api_key: str, model: str, *, pricing: dict | None = None,
-                 reasoning_effort: str | None = "low", **kwargs: Any) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        pricing: dict | None = None,
+        reasoning_effort: str | None = "low",
+        **kwargs: Any,
+    ) -> None:
         prices = NEBIUS_PRICES_USD_PER_MTOK.get(model, (0.50, 1.80))
         super().__init__(api_key, model, prices=prices, **kwargs)
         self.pricing = pricing
@@ -329,8 +348,9 @@ class SubQClient(TeacherClient):
 
     service = "subq"
 
-    def __init__(self, api_key: str, model: str, *, base_url: str = SUBQ_URL,
-                 reasoning_effort: str | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self, api_key: str, model: str, *, base_url: str = SUBQ_URL, reasoning_effort: str | None = None, **kwargs: Any
+    ) -> None:
         prices = SUBQ_PRICES_USD_PER_MTOK.get(model, (0.10, 0.50))
         super().__init__(api_key, model, prices=prices, **kwargs)
         self.base_url = base_url
@@ -445,9 +465,17 @@ def run_pool(jobs: list[tuple[Any, ...]], worker, *, threads: int) -> list[dict[
     return results
 
 
-def _generate_one(client: TeacherClient, prompt: str, *, tag: str, task_key: str,
-                  out_path: Path, guard: CostGuard, params: dict[str, Any],
-                  extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def _generate_one(
+    client: TeacherClient,
+    prompt: str,
+    *,
+    tag: str,
+    task_key: str,
+    out_path: Path,
+    guard: CostGuard,
+    params: dict[str, Any],
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if guard.over_budget:
         logger.info("budget ceiling reached; skipping %s", tag)
         return None
@@ -514,12 +542,12 @@ def cmd_dev_ab(args: argparse.Namespace) -> None:
     def worker(job):
         _task, tag, prompt, params = job
         key, impl, _think = tag.split("|")
-        return _generate_one(client, prompt, tag=tag, task_key=key, out_path=out_path,
-                             guard=guard, params=params, extra={"impl": impl})
+        return _generate_one(
+            client, prompt, tag=tag, task_key=key, out_path=out_path, guard=guard, params=params, extra={"impl": impl}
+        )
 
     rows = run_pool(jobs, worker, threads=args.threads)
-    logger.info("written=%d output=%s usd_est_total=%.4f",
-                len(rows), out_path, guard.total_usd)
+    logger.info("written=%d output=%s usd_est_total=%.4f", len(rows), out_path, guard.total_usd)
 
 
 def _stratified_train_tasks(tasks: list[dict[str, Any]], n: int, seed: int) -> list[dict[str, Any]]:
@@ -554,7 +582,9 @@ def cmd_bakeoff(args: argparse.Namespace) -> None:
     token = env["NEBIUS_API_KEY"]
     catalog = requests.get(
         NEBIUS_URL.rsplit("/chat/", 1)[0] + "/models",
-        params={"verbose": "true"}, headers={"Authorization": f"Bearer {token}"}, timeout=30,
+        params={"verbose": "true"},
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
     )
     catalog.raise_for_status()
     prices = {m["id"]: m["pricing"] for m in catalog.json()["data"] if m["id"] in NEBIUS_TEACHERS}
@@ -564,12 +594,12 @@ def cmd_bakeoff(args: argparse.Namespace) -> None:
     def worker(job):
         _task, tag, prompt, params = job
         key, model = tag.split("|", 1)
-        return _generate_one(clients[model], prompt, tag=tag, task_key=key,
-                             out_path=out_path, guard=guard, params=params)
+        return _generate_one(
+            clients[model], prompt, tag=tag, task_key=key, out_path=out_path, guard=guard, params=params
+        )
 
     rows = run_pool(jobs, worker, threads=args.threads)
-    logger.info("written=%d output=%s usd_est_total=%.4f",
-                len(rows), out_path, guard.total_usd)
+    logger.info("written=%d output=%s usd_est_total=%.4f", len(rows), out_path, guard.total_usd)
     if len(rows) != len(jobs):
         raise RuntimeError(f"Bake-off generated {len(rows)} of {len(jobs)} outstanding candidates")
 
@@ -621,13 +651,19 @@ def cmd_generate(args: argparse.Namespace) -> None:
     def worker(job):
         _task, tag, prompt, params = job
         key, model, repeat = tag.split("|")
-        return _generate_one(clients[model], prompt, tag=tag, task_key=key,
-                             out_path=out_path, guard=guard, params=params,
-                             extra={"repeat": int(repeat)})
+        return _generate_one(
+            clients[model],
+            prompt,
+            tag=tag,
+            task_key=key,
+            out_path=out_path,
+            guard=guard,
+            params=params,
+            extra={"repeat": int(repeat)},
+        )
 
     rows = run_pool(jobs, worker, threads=args.threads)
-    logger.info("written=%d output=%s usd_est_total=%.4f",
-                len(rows), out_path, guard.total_usd)
+    logger.info("written=%d output=%s usd_est_total=%.4f", len(rows), out_path, guard.total_usd)
 
 
 def needs_repair(row: dict[str, Any]) -> bool:
@@ -687,7 +723,9 @@ def cmd_repair(args: argparse.Namespace) -> None:
         turn1 = row.get("turn1_prompt") or row.get("prompt") or row.get("user_prompt") or ""
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
-            temperature=args.temperature, max_tokens=args.max_tokens, budget=guard,
+            temperature=args.temperature,
+            max_tokens=args.max_tokens,
+            budget=guard,
         )
         fixed_code = extract_python_code_block(result["text"])
         record = {
@@ -707,8 +745,7 @@ def cmd_repair(args: argparse.Namespace) -> None:
         return record
 
     rows = run_pool(jobs, worker, threads=args.threads)
-    logger.info("written=%d output=%s usd_est_total=%.4f",
-                len(rows), out_path, guard.total_usd)
+    logger.info("written=%d output=%s usd_est_total=%.4f", len(rows), out_path, guard.total_usd)
 
 
 def cmd_contrastive(args: argparse.Namespace) -> None:
@@ -717,8 +754,10 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
     if not verified:
         raise SystemExit(f"no verified rows found at {args.verified}")
     correct = [
-        row for row in verified
-        if row.get("compile_ok") and row.get("correct_4dist")
+        row
+        for row in verified
+        if row.get("compile_ok")
+        and row.get("correct_4dist")
         and isinstance(row.get("speedup_tf32_median"), (int, float))
         and row.get("code")
     ]
@@ -737,8 +776,7 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
     env = load_env()
     out_path = Path(args.out_dir) / "contrastive_candidates.jsonl"
     done = checkpoint_keys(out_path, "candidate_id")
-    jobs = [(key, k1, k2, ref) for key, k1, k2, ref in pairs
-            if f"{key}-k3" not in done and ref]
+    jobs = [(key, k1, k2, ref) for key, k1, k2, ref in pairs if f"{key}-k3" not in done and ref]
     guard = CostGuard(args.max_usd)
     clients = {m: make_teacher_client(env, m) for m in weights}
     models = list(weights)
@@ -747,12 +785,18 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
     def worker(job):
         key, k1, k2, ref = job
         prompt = build_contrastive_l1_prompt(
-            ref, k1["code"], _compact_stats(k1), k2["code"], _compact_stats(k2),
+            ref,
+            k1["code"],
+            _compact_stats(k1),
+            k2["code"],
+            _compact_stats(k2),
         )
         model = models[zlib.crc32(key.encode()) % len(models)]
         result = clients[model].chat(
             [{"role": "user", "content": prompt}],
-            temperature=args.temperature, max_tokens=args.max_tokens, budget=guard,
+            temperature=args.temperature,
+            max_tokens=args.max_tokens,
+            budget=guard,
         )
         k3_raw = extract_python_code_block(result["text"])
         k3 = sanitize_sft_answer(k3_raw)
@@ -774,8 +818,7 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
         return record
 
     rows = run_pool(jobs, worker, threads=args.threads)
-    logger.info("written=%d output=%s usd_est_total=%.4f",
-                len(rows), out_path, guard.total_usd)
+    logger.info("written=%d output=%s usd_est_total=%.4f", len(rows), out_path, guard.total_usd)
 
 
 def _compact_stats(row: dict[str, Any]) -> dict[str, Any]:
@@ -808,8 +851,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--seed", type=int, default=42)
         if tasks:
             p.add_argument("--tasks", default=str(tasks))
-        p.add_argument("--out-dir", default=str(TEACHERS_DIR),
-                       help="directory for checkpointed candidate JSONL (keep rounds separate)")
+        p.add_argument(
+            "--out-dir",
+            default=str(TEACHERS_DIR),
+            help="directory for checkpointed candidate JSONL (keep rounds separate)",
+        )
 
     p = sub.add_parser("dev-ab", help="CUDA vs Triton x thinking ablation on dev tasks")
     common(p, str(DEV_TASKS_PATH))
@@ -826,22 +872,27 @@ def build_parser() -> argparse.ArgumentParser:
     common(p)
     p.add_argument("--max-per-task", type=int, default=2)
     p.add_argument("--verified", default=str(TEACHERS_DIR / "verified_direct.jsonl"))
-    p.add_argument("--teacher-weights", default="deepseek-ai/DeepSeek-V4-Pro-0813:2,"
-                     "deepseek-ai/DeepSeek-V4.1-Flash-1017:2,zai-org/GLM-5.4:2")
+    p.add_argument(
+        "--teacher-weights",
+        default="deepseek-ai/DeepSeek-V4-Pro-0813:2,deepseek-ai/DeepSeek-V4.1-Flash-1017:2,zai-org/GLM-5.4:2",
+    )
 
     p = sub.add_parser("contrastive", help="K3 synthesis from verified fast/slow sibling pairs")
     common(p)
     p.add_argument("--verified", default=str(TEACHERS_DIR / "verified_all.jsonl"))
-    p.add_argument("--teacher-weights", default="deepseek-ai/DeepSeek-V4-Pro-0813:2,"
-                     "zai-org/GLM-5.4:2,openai/gpt-oss-120b:1")
+    p.add_argument(
+        "--teacher-weights", default="deepseek-ai/DeepSeek-V4-Pro-0813:2,zai-org/GLM-5.4:2,openai/gpt-oss-120b:1"
+    )
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=getattr(logging, args.log_level.upper(), logging.INFO),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=getattr(logging, args.log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     handlers = {
         "dev-ab": cmd_dev_ab,
         "bakeoff": cmd_bakeoff,

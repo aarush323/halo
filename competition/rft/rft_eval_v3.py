@@ -55,14 +55,30 @@ def commands():
         f"echo {shlex.quote(paired._file_sha256(src) + '  ' + inputs[dest])} | sha256sum -c -\n"
         for src, dest in SOURCES.items()
     )
-    gen = paired.build_generation_cmd(prefix=PREFIX, settings=settings, problems=inputs["dev.jsonl"],
-                                      candidates=candidates, timeout="32m")
-    general = shlex.join(["python3", "competition/eval_vllm_generate.py", "--mode", "general", "--model",
-                          f"/outputs/{ADAPTER}", "--sentinels", inputs["sentinels_select.jsonl"], "--baseline-json",
-                          inputs["eval_general_base.json"], "--output", f"{CONTAINER}/general.json"])
+    gen = paired.build_generation_cmd(
+        prefix=PREFIX, settings=settings, problems=inputs["dev.jsonl"], candidates=candidates, timeout="32m"
+    )
+    general = shlex.join(
+        [
+            "python3",
+            "competition/eval_vllm_generate.py",
+            "--mode",
+            "general",
+            "--model",
+            f"/outputs/{ADAPTER}",
+            "--sentinels",
+            inputs["sentinels_select.jsonl"],
+            "--baseline-json",
+            inputs["eval_general_base.json"],
+            "--output",
+            f"{CONTAINER}/general.json",
+        ]
+    )
     verify = paired.build_verification_cmd(settings=settings, candidates=candidates, report=report, timeout="20m")
-    return {"generate": ("set -euo pipefail\n" + checks + gen + "\n" + general, "38m", settings["vllm_image"]),
-            "verify": (verify, "22m", settings["verify_image"])}
+    return {
+        "generate": ("set -euo pipefail\n" + checks + gen + "\n" + general, "38m", settings["vllm_image"]),
+        "verify": (verify, "22m", settings["verify_image"]),
+    }
 
 
 def run(stage):
@@ -73,18 +89,36 @@ def run(stage):
     volumes = prepare_volumes(f"{ROOT}:/workspace/repo_src:ro", s["HF_TOKEN_SECONDARY"], dry_run=False, bucket=BUCKET)
     full = "cd /workspace/repo_src && export PYTHONPATH=/workspace/repo_src\n" + cmd
     name = f"rft3-dev-{stage}-ck{STEP}"
-    job = api.run_job(image=image, command=["bash", "-lc", "cd /workspace && {\n" + full + "\n}"], namespace=ACCOUNT,
-                      secrets={"HF_TOKEN": s["HF_TOKEN_SECONDARY"]}, volumes=volumes, name=name,
-                      labels={"attempt": uuid.uuid4().hex}, flavor="h200", timeout=timeout)
-    row = {"account": ACCOUNT, "outputs": f"hf://buckets/{BUCKET}", "name": name, "flavor": "h200", "image": image,
-           "timeout": timeout, "at": dt.datetime.now(dt.UTC).isoformat(), "id": job.id}
+    job = api.run_job(
+        image=image,
+        command=["bash", "-lc", "cd /workspace && {\n" + full + "\n}"],
+        namespace=ACCOUNT,
+        secrets={"HF_TOKEN": s["HF_TOKEN_SECONDARY"]},
+        volumes=volumes,
+        name=name,
+        labels={"attempt": uuid.uuid4().hex},
+        flavor="h200",
+        timeout=timeout,
+    )
+    row = {
+        "account": ACCOUNT,
+        "outputs": f"hf://buckets/{BUCKET}",
+        "name": name,
+        "flavor": "h200",
+        "image": image,
+        "timeout": timeout,
+        "at": dt.datetime.now(dt.UTC).isoformat(),
+        "id": job.id,
+    }
     append_jsonl(ROOT / "runs/jobs.jsonl", {**row, "status": "submitted"})
     print(json.dumps(row), flush=True)
     while (info := api.inspect_job(job_id=job.id, namespace=ACCOUNT)).status.stage not in TERMINAL:
         time.sleep(20)
     secs = info.durations.running_secs if info.durations else None
-    append_jsonl(ROOT / "runs/jobs.jsonl", {**row, "status": info.status.stage, "running_secs": secs,
-                                             "usd_est": (secs or 0) / 3600 * 5})
+    append_jsonl(
+        ROOT / "runs/jobs.jsonl",
+        {**row, "status": info.status.stage, "running_secs": secs, "usd_est": (secs or 0) / 3600 * 5},
+    )
     tail = [redact(line, s) for line in api.fetch_job_logs(job_id=job.id, namespace=ACCOUNT)][-6:]
     print(json.dumps({"name": name, "status": info.status.stage, "running_secs": secs, "tail": tail}), flush=True)
     if info.status.stage != "COMPLETED":

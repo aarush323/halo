@@ -342,7 +342,15 @@ def _format_ptxas_compact(ptxas: dict[str, Any] | None) -> str:
     if not isinstance(ptxas, dict) or not ptxas:
         return "none"
     parts: list[str] = []
-    for key in ("registers", "spill_store_bytes", "spill_load_bytes", "spills", "stack_bytes", "lmem_bytes", "smem_bytes"):
+    for key in (
+        "registers",
+        "spill_store_bytes",
+        "spill_load_bytes",
+        "spills",
+        "stack_bytes",
+        "lmem_bytes",
+        "smem_bytes",
+    ):
         val = ptxas.get(key)
         if val:
             parts.append(f"{key}={val}")
@@ -490,7 +498,11 @@ def _compute_summary(
 
     medians = {}
     for field in ("speedup_iqr", "custom_fraction"):
-        values = [r[field] for r in valid_rows if r.get("compiled") and r.get("correct") and _finite_nonnegative(r.get(field))]
+        values = [
+            r[field]
+            for r in valid_rows
+            if r.get("compiled") and r.get("correct") and _finite_nonnegative(r.get(field))
+        ]
         medians[f"median_{field}"] = statistics.median(values) if values else None
     valid_count = len(valid_rows)
     geomean_speedup = (
@@ -753,11 +765,7 @@ def main(argv: list[str] | None = None) -> int:
     verifier = _load_verifier_module()
     effective_arch = str((env_info or {}).get("compute_capability") or args.arch)
 
-    seen_ids = (
-        _load_existing_ids(args.output, retry_infra_invalid=args.retry_infra_invalid)
-        if args.resume
-        else set()
-    )
+    seen_ids = _load_existing_ids(args.output, retry_infra_invalid=args.retry_infra_invalid) if args.resume else set()
     if args.resume:
         LOGGER.info("Resume enabled: skipping %d existing candidate_id(s) from %s", len(seen_ids), args.output)
 

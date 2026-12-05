@@ -43,8 +43,12 @@ core work; no computation in __init__; load_inline needs name=). Return the comp
 
 
 def ask(key, model, prompt):
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 12000,
-            "reasoning_effort": "low"}
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 12000,
+        "reasoning_effort": "low",
+    }
     err = None
     for attempt in range(4):
         try:
@@ -67,20 +71,36 @@ def main():
     args = parser.parse_args()
     key = load_env()["BASETEN_API_KEY"]
     tasks = {json.loads(line)["task_id"]: json.loads(line) for line in (HERE / "train192.jsonl").open()}
-    failed = [t for f in sorted(glob.glob(str(HERE / "grade" / "shard*.json")))
-              for t in json.loads(Path(f).read_text())["tasks"]
-              if not t.get("correct") and t.get("candidate_code")]
+    failed = [
+        t
+        for f in sorted(glob.glob(str(HERE / "grade" / "shard*.json")))
+        for t in json.loads(Path(f).read_text())["tasks"]
+        if not t.get("correct") and t.get("candidate_code")
+    ]
     if args.limit:
         failed = failed[: args.limit]
 
     def one(t):
-        prompt = FIX_PROMPT.format(task=_prompt(tasks[t["task_id"]], "cuda"), code=t["candidate_code"],
-                                   phase=t.get("phase"), error=str(t.get("error"))[-3000:])
+        prompt = FIX_PROMPT.format(
+            task=_prompt(tasks[t["task_id"]], "cuda"),
+            code=t["candidate_code"],
+            phase=t.get("phase"),
+            error=str(t.get("error"))[-3000:],
+        )
         r = ask(key, args.model, prompt)
-        base = {k: v for k, v in t.items() if k in ("task_id", "dialect", "reference_sha256", "sampling_seed", "seed",
-                                                    "prompt_sha256", "raw_completion")}
-        row = {**base, "candidate_id": t["candidate_id"] + "-fix", "orig_phase": t.get("phase"),
-               "orig_code": t["candidate_code"], "fixer_model": args.model}
+        base = {
+            k: v
+            for k, v in t.items()
+            if k
+            in ("task_id", "dialect", "reference_sha256", "sampling_seed", "seed", "prompt_sha256", "raw_completion")
+        }
+        row = {
+            **base,
+            "candidate_id": t["candidate_id"] + "-fix",
+            "orig_phase": t.get("phase"),
+            "orig_code": t["candidate_code"],
+            "fixer_model": args.model,
+        }
         if "error" in r:
             return {**row, "candidate_code": "", "extract_status": "api_error", "fixer_error": r["error"]}
         text = r["choices"][0]["message"].get("content") or ""
@@ -88,18 +108,30 @@ def main():
         old, new = t["candidate_code"].splitlines(), code.splitlines()
         changed = sum(1 for op in difflib.ndiff(old, new) if op[:2] in ("+ ", "- "))
         usage = r.get("usage", {})
-        return {**row, "candidate_code": code, "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
-                "extract_status": status, "lines_changed": changed, "orig_lines": len(old),
-                "similarity": round(difflib.SequenceMatcher(None, t["candidate_code"], code).ratio(), 3),
-                "fixer_tokens": usage.get("completion_tokens")}
+        return {
+            **row,
+            "candidate_code": code,
+            "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
+            "extract_status": status,
+            "lines_changed": changed,
+            "orig_lines": len(old),
+            "similarity": round(difflib.SequenceMatcher(None, t["candidate_code"], code).ratio(), 3),
+            "fixer_tokens": usage.get("completion_tokens"),
+        }
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(args.workers) as pool, args.out.open("w") as f:
         for row in pool.map(one, failed):
             f.write(json.dumps(row) + "\n")
             f.flush()
-            print(row["task_id"], row["orig_phase"], row["extract_status"], row.get("lines_changed"),
-                  row.get("similarity"), flush=True)
+            print(
+                row["task_id"],
+                row["orig_phase"],
+                row["extract_status"],
+                row.get("lines_changed"),
+                row.get("similarity"),
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

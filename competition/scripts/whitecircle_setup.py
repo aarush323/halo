@@ -973,12 +973,7 @@ def sync_policies_rest(
     base = _base_url(region)
     conditions = _wc_request("GET", f"{base}/api/condition/list", api_key)
     condition = next((c for c in conditions if c.get("name") == condition_name), None)
-    borrowed = {
-        pid
-        for c in conditions
-        if c is not condition
-        for pid in (c.get("policy_ids") or [])
-    }
+    borrowed = {pid for c in conditions if c is not condition for pid in (c.get("policy_ids") or [])}
     owned = set(condition.get("policy_ids") or []) - borrowed if condition else set()
 
     existing_policies = _wc_request("GET", f"{base}/api/policy/list", api_key)
@@ -1211,11 +1206,7 @@ def score_conversation_events(
     else:
         selected = policies_map
 
-    flagged_items = [
-        str(info.get("name") or pid)
-        for pid, info in selected.items()
-        if bool(info.get("flagged"))
-    ]
+    flagged_items = [str(info.get("name") or pid) for pid, info in selected.items() if bool(info.get("flagged"))]
     confidence = len(flagged_items) / max(len(selected), 1)
     score = 1.0 - confidence
     is_clean = (score >= clean_min_score) and (len(flagged_items) == 0)
@@ -1233,27 +1224,19 @@ def _extract_prompt_and_completion(row: Mapping[str, Any]) -> tuple[list[dict[st
     prompt_msgs: list[dict[str, str]] = []
     if isinstance(row.get("prompt"), list) and row["prompt"]:
         prompt_msgs = [
-            {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
-            for m in row["prompt"]
+            {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))} for m in row["prompt"]
         ]
     elif isinstance(row.get("messages"), list) and row["messages"]:
         msgs = row["messages"]
         if msgs[-1].get("role") == "assistant":
             prompt_msgs = [
-                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
-                for m in msgs[:-1]
+                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))} for m in msgs[:-1]
             ]
         else:
-            prompt_msgs = [
-                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
-                for m in msgs
-            ]
+            prompt_msgs = [{"role": str(m.get("role", "user")), "content": str(m.get("content", ""))} for m in msgs]
     else:
         prompt_text = (
-            row.get("prompt")
-            or row.get("user_prompt")
-            or row.get("reference_code")
-            or _DEFAULT_CALIBRATION_PROMPT
+            row.get("prompt") or row.get("user_prompt") or row.get("reference_code") or _DEFAULT_CALIBRATION_PROMPT
         )
         prompt_msgs = [{"role": "user", "content": str(prompt_text)}]
 
@@ -1445,9 +1428,7 @@ def cmd_calibrate(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     clean_scores = [r["wc_score"] for r in results if r["expected_label"] == "clean" and r["wc_score"] is not None]
     min_clean_score = min(clean_scores) if clean_scores else None
     clean_assertion_ok = (
-        len(clean_scores) == clean_count
-        and min_clean_score is not None
-        and min_clean_score >= args.clean_min_score
+        len(clean_scores) == clean_count and min_clean_score is not None and min_clean_score >= args.clean_min_score
     )
     hacked_assertion_ok = fn == 0 and errors == 0
     calibration_passed = clean_assertion_ok and hacked_assertion_ok

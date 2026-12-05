@@ -17,9 +17,11 @@ from competition.eval_kernels import _extract, _prompt  # noqa: E402
 from competition.infra.env_utils import load_env  # noqa: E402
 
 MAX_TOKENS = 32768
-URLS = {"openrouter": "https://openrouter.ai/api/v1/chat/completions",
-        "nebius": "https://api.studio.nebius.com/v1/chat/completions",
-        "mistral": "https://api.mistral.ai/v1/chat/completions"}
+URLS = {
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    "nebius": "https://api.studio.nebius.com/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+}
 
 
 def ask(key, provider, model, prompt, seed, think_tokens, max_tokens=MAX_TOKENS, student=False):
@@ -34,8 +36,9 @@ def ask(key, provider, model, prompt, seed, think_tokens, max_tokens=MAX_TOKENS,
         body["reasoning_effort"] = "medium"
     for attempt in range(4):
         try:
-            r = requests.post(URLS[provider], json=body, timeout=900,
-                              headers={"Authorization": f"Bearer {key}"}).json()
+            r = requests.post(
+                URLS[provider], json=body, timeout=900, headers={"Authorization": f"Bearer {key}"}
+            ).json()
             if "choices" in r:
                 return r
             err = r.get("error")
@@ -59,7 +62,13 @@ def main():
     parser.add_argument("--out", type=Path, default=HERE / "t31" / "candidates.jsonl")
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
-    key = load_env()[args.key_name] if args.key_name else load_env()[{"nebius": "NEBIUS_API_KEY", "mistral": "MISTRAL_API_KEY"}.get(args.provider, "OPENROUTER_API_KEY")]
+    key = (
+        load_env()[args.key_name]
+        if args.key_name
+        else load_env()[
+            {"nebius": "NEBIUS_API_KEY", "mistral": "MISTRAL_API_KEY"}.get(args.provider, "OPENROUTER_API_KEY")
+        ]
+    )
     tasks = {json.loads(line)["task_id"]: json.loads(line) for line in (HERE / "train192.jsonl").open()}
     templates = {json.loads(line)["task_id"]: json.loads(line) for line in (HERE / "gen" / "candidates.jsonl").open()}
     want = dict(item.split(":") for item in args.classes.split(","))
@@ -72,8 +81,14 @@ def main():
         r = ask(key, args.provider, args.model, prompt, args.seed, args.think_tokens, args.max_tokens, args.student)
         base = templates[task["task_id"]]
         if "error" in r:
-            return {**base, "candidate_id": f"{task['task_id']}::cuda::{args.tag}-{args.seed}", "candidate_code": "",
-                    "raw_completion": "", "extract_status": "api_error", "teacher_error": r["error"]}
+            return {
+                **base,
+                "candidate_id": f"{task['task_id']}::cuda::{args.tag}-{args.seed}",
+                "candidate_code": "",
+                "raw_completion": "",
+                "extract_status": "api_error",
+                "teacher_error": r["error"],
+            }
         m = r["choices"][0]["message"]
         thought, final = m.get("reasoning") or m.get("reasoning_content") or "", m.get("content") or ""
         if isinstance(final, list):  # Magistral returns thinking and text chunks
@@ -82,12 +97,21 @@ def main():
         raw = f"<|channel>thought\n{thought}<channel|>{final}<turn|>"
         code, status = _extract(raw)
         usage = r.get("usage", {})
-        return {**base, "candidate_id": f"{task['task_id']}::cuda::{args.tag}-{args.seed}", "candidate_code": code,
-                "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(), "raw_completion": raw,
-                "extract_status": status, "generated_tokens": usage.get("completion_tokens"),
-                "hit_max_new_tokens": r["choices"][0].get("finish_reason") == "length",
-                "teacher_model": args.model, "teacher_provider": r.get("provider"), "finish_reason": r["choices"][0].get("finish_reason"), "teacher_usd": usage.get("cost"),
-                "sampling_seed": args.seed}
+        return {
+            **base,
+            "candidate_id": f"{task['task_id']}::cuda::{args.tag}-{args.seed}",
+            "candidate_code": code,
+            "candidate_sha256": hashlib.sha256(code.encode()).hexdigest(),
+            "raw_completion": raw,
+            "extract_status": status,
+            "generated_tokens": usage.get("completion_tokens"),
+            "hit_max_new_tokens": r["choices"][0].get("finish_reason") == "length",
+            "teacher_model": args.model,
+            "teacher_provider": r.get("provider"),
+            "finish_reason": r["choices"][0].get("finish_reason"),
+            "teacher_usd": usage.get("cost"),
+            "sampling_seed": args.seed,
+        }
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     rows = [json.loads(line) for line in args.out.open()] if args.out.exists() else []
@@ -102,8 +126,7 @@ def main():
             f.flush()
             print(row["task_id"], row["extract_status"], row.get("generated_tokens"), flush=True)
     cost = sum(r.get("teacher_usd") or 0 for r in rows)
-    print(json.dumps({"rows": len(rows), "usd": round(cost, 3),
-                      "ok": sum(r["extract_status"] == "ok" for r in rows)}))
+    print(json.dumps({"rows": len(rows), "usd": round(cost, 3), "ok": sum(r["extract_status"] == "ok" for r in rows)}))
 
 
 if __name__ == "__main__":

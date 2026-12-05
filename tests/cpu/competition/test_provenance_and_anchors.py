@@ -436,8 +436,15 @@ def test_the_anchor_cache_matches_its_manifest():
     path, rows = _load_rows(ANCHOR_DIR, manifest, "anchors")
     summary = pv.validate_dataset_jsonl(path)
     declared = manifest["anchors"]["provenance_summary"]
-    for key in ("total_rows", "unique_candidate_ids", "unique_prompt_hashes", "licenses", "datasets", "splits",
-                "retention_reasons"):
+    for key in (
+        "total_rows",
+        "unique_candidate_ids",
+        "unique_prompt_hashes",
+        "licenses",
+        "datasets",
+        "splits",
+        "retention_reasons",
+    ):
         assert summary[key] == declared[key], key
     assert summary["total_rows"] == manifest["anchors"]["total_rows"] == len(rows)
     assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest["anchors"]["sha256"]

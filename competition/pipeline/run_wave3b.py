@@ -82,7 +82,9 @@ QUALITY_METRICS: tuple[str, ...] = ("Correct_4dist%", "Fast(>1x)%")
 LOCAL_HF_HOME_MIN_FREE_GB = 120
 
 # Halo's trainer logs each scalar as a quoted string ({'loss': '2.215'}), so the value may sit inside quotes.
-_LOSS_RE = re.compile(r"""(?:['"]loss['"]\s*:\s*['"]?|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I)
+_LOSS_RE = re.compile(
+    r"""(?:['"]loss['"]\s*:\s*['"]?|\bloss\s*=\s*)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf|-inf)""", re.I
+)
 _TIMEOUT_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.I)
 
 
@@ -432,8 +434,13 @@ def paired_task_test(base_rows: list[dict[str, Any]], r01_rows: list[dict[str, A
     improved = sum(passes(r01[t]) and not passes(base[t]) for t in base)
     regressed = sum(passes(base[t]) and not passes(r01[t]) for t in base)
     p_value = exact_mcnemar_pvalue(improved, regressed)
-    return {"tasks": len(base), "improved": improved, "regressed": regressed, "mcnemar_p": round(p_value, 6),
-            "significant": p_value < 0.05}
+    return {
+        "tasks": len(base),
+        "improved": improved,
+        "regressed": regressed,
+        "mcnemar_p": round(p_value, 6),
+        "significant": p_value < 0.05,
+    }
 
 
 def evaluate_gate_reports(
@@ -603,7 +610,7 @@ def build_train_sft_cmd(config_rel: str, adapter_repo: str, output_dir: str = "/
             f'if compgen -G {out}"/checkpoint-*" > /dev/null; then '
             f'echo "stale checkpoints in {output_dir}; move them aside before retraining" >&2; exit 1; fi',
             f"halo launch sft {shlex.quote(config_rel)} --root {REPO_MOUNT_DST} --nproc 2 -- --dataloader_num_workers=2",
-            f'last=$(ls -d {out}/checkpoint-* | sort -V | tail -n 1)',
+            f"last=$(ls -d {out}/checkpoint-* | sort -V | tail -n 1)",
             'test -f "$last/adapter_config.json"',
             f'hf upload {shlex.quote(adapter_repo)} "$last" . --repo-type model --private '
             "--exclude trainer_state.json --exclude scheduler.pt --exclude 'optimizer*' --exclude 'rng_state*'",
@@ -646,7 +653,11 @@ def build_eval_gate_cmd(
     kernel_runs = (
         (("base_think_off", q_base, "false"), ("r01", q_adapter, kernel_enable_thinking))
         if skip_base_think_on
-        else (("base", q_base, "true"), ("base_think_off", q_base, "false"), ("r01", q_adapter, kernel_enable_thinking))
+        else (
+            ("base", q_base, "true"),
+            ("base_think_off", q_base, "false"),
+            ("r01", q_adapter, kernel_enable_thinking),
+        )
     )
     return "\n".join(
         [
@@ -856,11 +867,18 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     local_dir = WAVE3B_DIR / output_dir
     state_path = local_dir / "eval_gate.json"
     eval_settings = {
-        "base_model": args.base_model, "adapter_repo": args.adapter_repo, "seed": args.seed,
-        "kernel_enable_thinking": args.kernel_enable_thinking, "general_enable_thinking": args.general_enable_thinking,
-        "max_tasks": args.max_tasks, "max_per_domain": args.max_per_domain, "max_drop_pp": args.max_sentinel_drop_pp,
-        "skip_base_think_on": args.skip_base_think_on, "sentinel_split": args.sentinel_split,
-        "batch_size": args.batch_size, "max_new_tokens": args.max_new_tokens,
+        "base_model": args.base_model,
+        "adapter_repo": args.adapter_repo,
+        "seed": args.seed,
+        "kernel_enable_thinking": args.kernel_enable_thinking,
+        "general_enable_thinking": args.general_enable_thinking,
+        "max_tasks": args.max_tasks,
+        "max_per_domain": args.max_per_domain,
+        "max_drop_pp": args.max_sentinel_drop_pp,
+        "skip_base_think_on": args.skip_base_think_on,
+        "sentinel_split": args.sentinel_split,
+        "batch_size": args.batch_size,
+        "max_new_tokens": args.max_new_tokens,
         "dev_sha256": hashlib.sha256(args.dev_problems.read_bytes()).hexdigest(),
     }
     if not args.dry_run:
@@ -885,8 +903,11 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     )
     if args.failover and settings.get("HF_TOKEN_SECONDARY"):
         stage_eval_inputs(
-            bucket="aarush323/halo-runs", token=settings["HF_TOKEN_SECONDARY"],
-            dev_path=args.dev_problems.resolve(), sentinels_path=args.sentinels.resolve(), dry_run=args.dry_run,
+            bucket="aarush323/halo-runs",
+            token=settings["HF_TOKEN_SECONDARY"],
+            dev_path=args.dev_problems.resolve(),
+            sentinels_path=args.sentinels.resolve(),
+            dry_run=args.dry_run,
         )
     cmd = build_eval_gate_cmd(
         base_model=args.base_model,
@@ -895,7 +916,9 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         kernel_enable_thinking=args.kernel_enable_thinking,
         general_enable_thinking=args.general_enable_thinking,
         sentinel_split=args.sentinel_split,
-        output_tag=args.output_tag, batch_size=args.batch_size, max_new_tokens=args.max_new_tokens,
+        output_tag=args.output_tag,
+        batch_size=args.batch_size,
+        max_new_tokens=args.max_new_tokens,
         max_tasks=args.max_tasks,
         max_per_domain=args.max_per_domain,
         skip_base_think_on=args.skip_base_think_on,
@@ -1005,14 +1028,30 @@ def vllm_job(args, step, arm, output_dir):
         lines.append(f"rm -f {manifest}")
         lines.extend(local_hf_home_lines())
         generate = ["python3", "competition/eval_vllm_generate.py", *common]
-        lines.append(shlex.join([
-            *generate, "--mode", "kernels", "--problems", f"{inputs}/dev.jsonl",
-            "--enable-thinking-list", "true,false" if arm == "base" else "true",
-            "--output", f"{out}/{passes[0][0]}", *kernel,
-        ]))
+        lines.append(
+            shlex.join(
+                [
+                    *generate,
+                    "--mode",
+                    "kernels",
+                    "--problems",
+                    f"{inputs}/dev.jsonl",
+                    "--enable-thinking-list",
+                    "true,false" if arm == "base" else "true",
+                    "--output",
+                    f"{out}/{passes[0][0]}",
+                    *kernel,
+                ]
+            )
+        )
         general = [
-            *generate, "--mode", "general", "--sentinels", f"{inputs}/sentinels_{args.sentinel_split}.jsonl",
-            "--output", f"{out}/{VLLM_GENERAL_REPORTS[arm]}",
+            *generate,
+            "--mode",
+            "general",
+            "--sentinels",
+            f"{inputs}/sentinels_{args.sentinel_split}.jsonl",
+            "--output",
+            f"{out}/{VLLM_GENERAL_REPORTS[arm]}",
         ]
         if args.max_per_domain is not None:
             general.extend(["--max-per-domain", str(args.max_per_domain)])
@@ -1022,16 +1061,35 @@ def vllm_job(args, step, arm, output_dir):
     else:
         lines.append(f"sha256sum --check {manifest}")
         for candidates, report in passes:
-            lines.append(shlex.join([
-                "python3", "competition/eval_kernels.py", *common,
-                "--verify-candidates", f"{out}/{candidates}", "--output", f"{out}/{report}",
-                "--enable-thinking", "false" if "think_off" in candidates else "true",
-                "--mode", "final_4dist", "--timing-mode", "hardened", "--resume", *kernel,
-            ]))
+            lines.append(
+                shlex.join(
+                    [
+                        "python3",
+                        "competition/eval_kernels.py",
+                        *common,
+                        "--verify-candidates",
+                        f"{out}/{candidates}",
+                        "--output",
+                        f"{out}/{report}",
+                        "--enable-thinking",
+                        "false" if "think_off" in candidates else "true",
+                        "--mode",
+                        "final_4dist",
+                        "--timing-mode",
+                        "hardened",
+                        "--resume",
+                        *kernel,
+                    ]
+                )
+            )
     return {
-        "name": f"wave3b-{output_dir}-{step}-{arm}", "flavor": "h200", "timeout": args.timeout,
+        "name": f"wave3b-{output_dir}-{step}-{arm}",
+        "flavor": "h200",
+        "timeout": args.timeout,
         "image": VLLM_IMAGE if step == "a" else VERIFY_IMAGE,
-        "cmd": "\n".join(lines), "dry_run": args.dry_run, "failover": False,
+        "cmd": "\n".join(lines),
+        "dry_run": args.dry_run,
+        "failover": False,
     }
 
 
@@ -1046,8 +1104,12 @@ def cmd_eval_gate_vllm(args):
     budget = check_hf_budget("h200", args.timeout, job_count=len(steps) * len(arms))
     if "a" in steps:
         stage_eval_inputs(
-            bucket=DEFAULT_BUCKET, token=token, dev_path=args.dev_problems, sentinels_path=args.sentinels,
-            dry_run=args.dry_run, prefix=f"{WAVE3B_INPUTS_PREFIX}/{output_dir}",
+            bucket=DEFAULT_BUCKET,
+            token=token,
+            dev_path=args.dev_problems,
+            sentinels_path=args.sentinels,
+            dry_run=args.dry_run,
+            prefix=f"{WAVE3B_INPUTS_PREFIX}/{output_dir}",
         )
     jobs = []
     for step in steps:
@@ -1065,7 +1127,10 @@ def cmd_eval_gate_vllm(args):
     reports = {key: json.loads(path.read_text()) for key, path in paths.items()}
     reports["general_r01"]["baseline_diff"] = compute_paired_diff(reports["general_r01"], reports["general_base"])
     gate = evaluate_gate_reports(
-        reports["kernels_base"], reports["kernels_r01"], reports["general_base"], reports["general_r01"],
+        reports["kernels_base"],
+        reports["kernels_r01"],
+        reports["general_base"],
+        reports["general_r01"],
         kernels_base_off=reports["kernels_base_off"],
     )
     if args.sentinel_split == "report":
@@ -1077,7 +1142,9 @@ def cmd_eval_gate_vllm(args):
 
 
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dry-run", action="store_true", help="Run all local gates and runner dry-run without launching.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Run all local gates and runner dry-run without launching."
+    )
     parser.add_argument("--force", action="store_true", help="Re-run even if a completed state file exists.")
     parser.add_argument("--mount-local", default=REPO_MOUNT_SPEC)
     parser.add_argument("--failover", action=argparse.BooleanOptionalAction, default=True)

@@ -264,7 +264,6 @@ class ReferenceIndex:
 
 
 def _download(url: str, dest: Path) -> Path:
-
     if dest.exists() and dest.stat().st_size > 0:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)

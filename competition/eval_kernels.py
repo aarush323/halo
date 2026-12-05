@@ -225,7 +225,9 @@ def _task_sampling(seed, tasks):
 
         logits_processor.append(gumbel_scores)
         generation_config.do_sample = False
-        return model._sample(input_ids, logits_processor=logits_processor, generation_config=generation_config, **kwargs)
+        return model._sample(
+            input_ids, logits_processor=logits_processor, generation_config=generation_config, **kwargs
+        )
 
     return decode
 
@@ -243,13 +245,21 @@ def _generate_stream(args, tasks):
                 batch = tasks[offset : offset + args.batch_size]
                 inputs = tokenizer.apply_chat_template(
                     [[{"role": "user", "content": _prompt(task, args.dialect)}] for task in batch],
-                    tokenize=True, padding=True, return_dict=True, return_tensors="pt",
-                    add_generation_prompt=True, enable_thinking=args.enable_thinking,
+                    tokenize=True,
+                    padding=True,
+                    return_dict=True,
+                    return_tensors="pt",
+                    add_generation_prompt=True,
+                    enable_thinking=args.enable_thinking,
                 ).to(model.get_input_embeddings().weight.device)
                 start = time.perf_counter()
                 output = model.generate(
-                    **inputs, max_new_tokens=args.max_new_tokens, do_sample=True, eos_token_id=stops,
-                    pad_token_id=tokenizer.pad_token_id, custom_generate=_task_sampling(args.seed, batch),
+                    **inputs,
+                    max_new_tokens=args.max_new_tokens,
+                    do_sample=True,
+                    eos_token_id=stops,
+                    pad_token_id=tokenizer.pad_token_id,
+                    custom_generate=_task_sampling(args.seed, batch),
                 )
                 generated = output[:, inputs["input_ids"].shape[1] :].tolist()
                 elapsed = time.perf_counter() - start
@@ -258,12 +268,19 @@ def _generate_stream(args, tasks):
                 for task, ids, length in zip(batch, generated, lengths, strict=True):
                     ids, raw = decode_completion(tokenizer, ids, stops)
                     code, status = _extract(raw)
-                    yield task, {
-                        "candidate_code": code, "raw_completion": raw, "extract_status": status,
-                        "prompt_tokens": length, "generated_tokens": len(ids), "last_token_id": ids[-1] if ids else None,
-                        "hit_max_new_tokens": len(ids) == args.max_new_tokens and ids[-1] not in stops,
-                        "gen_elapsed_s": elapsed,
-                    }
+                    yield (
+                        task,
+                        {
+                            "candidate_code": code,
+                            "raw_completion": raw,
+                            "extract_status": status,
+                            "prompt_tokens": length,
+                            "generated_tokens": len(ids),
+                            "last_token_id": ids[-1] if ids else None,
+                            "hit_max_new_tokens": len(ids) == args.max_new_tokens and ids[-1] not in stops,
+                            "gen_elapsed_s": elapsed,
+                        },
+                    )
     finally:
         del model, tokenizer
         gc.collect()
@@ -276,11 +293,17 @@ def _sha(text):
 
 def _fingerprint(args, task, template_hash):
     return {
-        "model": args.model, "dialect": args.dialect, "enable_thinking": args.enable_thinking,
-        "seed": args.seed, "max_new_tokens": args.max_new_tokens, "batch_size": args.batch_size,
+        "model": args.model,
+        "dialect": args.dialect,
+        "enable_thinking": args.enable_thinking,
+        "seed": args.seed,
+        "max_new_tokens": args.max_new_tokens,
+        "batch_size": args.batch_size,
         "prompt_sha256": _sha(_prompt(task, args.dialect)),
-        "reference_sha256": _sha(task["reference_code"]), "hidden_sha256": _sha(task["hidden_test_spec"] or ""),
-        "template_sha256": template_hash, "timing_mode": args.timing_mode,
+        "reference_sha256": _sha(task["reference_code"]),
+        "hidden_sha256": _sha(task["hidden_test_spec"] or ""),
+        "template_sha256": template_hash,
+        "timing_mode": args.timing_mode,
     }
 
 
@@ -388,7 +411,9 @@ def _load_candidate_rows(path):
         if not isinstance(fingerprint, dict):
             raise ValueError(f"Invalid generation fingerprint for {row['task_id']}")
         row.setdefault("prompt_sha256", fingerprint.get("prompt_sha256"))
-        if not row["prompt_sha256"] or not all(isinstance(row.get(k), str) for k in ("candidate_code", "reference_code")):
+        if not row["prompt_sha256"] or not all(
+            isinstance(row.get(k), str) for k in ("candidate_code", "reference_code")
+        ):
             raise ValueError(f"Candidate {row['task_id']} needs candidate_code, reference_code and prompt_sha256")
         row.setdefault("hidden_test_spec", None)
     return rows
@@ -425,9 +450,19 @@ def verify_candidates(args):
     generation_settings["dialect"] = next(iter(dialects)) if len(dialects) == 1 else "mixed"
     evidence = {}
     diagnostics = (
-        "task_id", "candidate_id", "candidate_code", "dialect", "sampling_seed", "raw_completion",
-        "prompt_sha256", "prompt_tokens", "generated_tokens", "hit_max_new_tokens", "extract_status",
-        "last_token_id", "gen_elapsed_s",
+        "task_id",
+        "candidate_id",
+        "candidate_code",
+        "dialect",
+        "sampling_seed",
+        "raw_completion",
+        "prompt_sha256",
+        "prompt_tokens",
+        "generated_tokens",
+        "hit_max_new_tokens",
+        "extract_status",
+        "last_token_id",
+        "gen_elapsed_s",
     )
     for row in rows:
         fingerprint = {
@@ -454,9 +489,12 @@ def verify_candidates(args):
     checkpoint = checkpoint_path(args.output)
     done = _load_checkpoint(checkpoint) if args.resume else {}
     verified = {
-        key: record | evidence[key] for key, record in done.items()
-        if key in evidence and record.get("fingerprint") == evidence[key]["fingerprint"]
-        and "compiled" in record and not record.get("EPISODE_INVALID")
+        key: record | evidence[key]
+        for key, record in done.items()
+        if key in evidence
+        and record.get("fingerprint") == evidence[key]["fingerprint"]
+        and "compiled" in record
+        and not record.get("EPISODE_INVALID")
     }
     pending = [row for row in rows if row["task_id"] not in verified]
     _sync_checkpoint(checkpoint, verified)
@@ -479,10 +517,16 @@ def verify_candidates(args):
                 )
                 for row in chunk:
                     result = verifier.verify_and_time_candidate(
-                        row["reference_code"], row["candidate_code"], seed=args.seed,
-                        dialect=row["dialect"], hidden_test_spec=row["hidden_test_spec"],
-                        mode=args.mode, timing_mode=args.timing_mode, cache_dir=args.cache_dir,
-                        compile_timeout=args.compile_timeout, execution_timeout=args.execution_timeout,
+                        row["reference_code"],
+                        row["candidate_code"],
+                        seed=args.seed,
+                        dialect=row["dialect"],
+                        hidden_test_spec=row["hidden_test_spec"],
+                        mode=args.mode,
+                        timing_mode=args.timing_mode,
+                        cache_dir=args.cache_dir,
+                        compile_timeout=args.compile_timeout,
+                        execution_timeout=args.execution_timeout,
                     )
                     record = evidence[row["task_id"]] | result
                     _append_checkpoint(stream, record)
@@ -491,7 +535,11 @@ def verify_candidates(args):
     rows_out = [verified[row["task_id"]] for row in rows]
     report = {
         "settings": {
-            **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items() if k not in {"resume", "candidates_jsonl"}},
+            **{
+                k: str(v) if isinstance(v, Path) else v
+                for k, v in vars(args).items()
+                if k not in {"resume", "candidates_jsonl"}
+            },
             "output": str(args.output),
             "candidates": str(args.candidates_jsonl),
             **generation_settings,
@@ -524,7 +572,9 @@ def main():
     parser.add_argument("--model", default=BASE)
     parser.add_argument("--problems")
     parser.add_argument(
-        "--verify-candidates", "--candidates-jsonl", dest="candidates_jsonl",
+        "--verify-candidates",
+        "--candidates-jsonl",
+        dest="candidates_jsonl",
         type=Path,
         help="Step A candidates JSONL: verify these instead of generating, and write the same report.",
     )
@@ -564,8 +614,9 @@ def main():
     template_hash = _sha(TEMPLATE.read_text())
     fingerprints = {t["task_id"]: _fingerprint(args, t, template_hash) for t in tasks}
     rows_by_id = {
-        k: row for k, row in done.items() if k in fingerprints and row.get("fingerprint") == fingerprints[k]
-        and not row.get("EPISODE_INVALID")
+        k: row
+        for k, row in done.items()
+        if k in fingerprints and row.get("fingerprint") == fingerprints[k] and not row.get("EPISODE_INVALID")
     }
     pending = [t for t in tasks if t["task_id"] not in rows_by_id]
     _sync_checkpoint(checkpoint, rows_by_id)
@@ -575,8 +626,12 @@ def main():
                 key = task["task_id"]
                 fp = fingerprints[key]
                 row = {
-                    **evidence, "task_id": key, "fingerprint": fp, "prompt_sha256": fp["prompt_sha256"],
-                    "reference_sha256": fp["reference_sha256"], "candidate_sha256": _sha(evidence["candidate_code"]),
+                    **evidence,
+                    "task_id": key,
+                    "fingerprint": fp,
+                    "prompt_sha256": fp["prompt_sha256"],
+                    "reference_sha256": fp["reference_sha256"],
+                    "candidate_sha256": _sha(evidence["candidate_code"]),
                 }
                 _append_checkpoint(stream, row)
                 rows_by_id[key] = row
@@ -584,16 +639,26 @@ def main():
             row = rows_by_id[task["task_id"]]
             if "compiled" in row:
                 continue
-            row.update(verify_and_time_candidate(
-                task["reference_code"], row["candidate_code"], seed=args.seed, dialect=args.dialect,
-                hidden_test_spec=task["hidden_test_spec"], timing_mode=args.timing_mode,
-                cache_dir=args.cache_dir, compile_timeout=args.compile_timeout, execution_timeout=args.execution_timeout,
-            ))
+            row.update(
+                verify_and_time_candidate(
+                    task["reference_code"],
+                    row["candidate_code"],
+                    seed=args.seed,
+                    dialect=args.dialect,
+                    hidden_test_spec=task["hidden_test_spec"],
+                    timing_mode=args.timing_mode,
+                    cache_dir=args.cache_dir,
+                    compile_timeout=args.compile_timeout,
+                    execution_timeout=args.execution_timeout,
+                )
+            )
             _append_checkpoint(stream, row)
     rows = [rows_by_id[task["task_id"]] for task in tasks]
     report = {
-        "settings": ({k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items() if k != "resume"}
-                     | {"output": str(args.output), "do_sample": True, "available_tasks": len(available)}),
+        "settings": (
+            {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items() if k != "resume"}
+            | {"output": str(args.output), "do_sample": True, "available_tasks": len(available)}
+        ),
         "metrics": summarize(rows, args.seed),
         "tasks": rows,
     }

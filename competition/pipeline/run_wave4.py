@@ -168,7 +168,12 @@ def _assert_budget(*, flavor: str, timeout: str, dry_run: bool, label: str) -> N
     available = HF_JOBS_CEILING_USD - FINAL_EVAL_RESERVE_USD - spend
     logger.info(
         "Budget [%s]: ledger spend $%.2f, ceiling $%.2f, reserve $%.2f, headroom $%.2f, estimate $%.2f",
-        label, spend, HF_JOBS_CEILING_USD, FINAL_EVAL_RESERVE_USD, available, estimate,
+        label,
+        spend,
+        HF_JOBS_CEILING_USD,
+        FINAL_EVAL_RESERVE_USD,
+        available,
+        estimate,
     )
     if estimate > available:
         raise SystemExit(
@@ -213,7 +218,13 @@ def _launch_job(*, name: str, flavor: str, timeout: str, cmd: str, dry_run: bool
         return gate
     _run([sys.executable, "-m", "pytest", "tests/cpu/competition"], dry_run=False)
     result, _ = launch_hf_job(
-        name=name, flavor=flavor, timeout=timeout, dry_run=False, failover=False, run_gate=False, cmd=full_cmd,
+        name=name,
+        flavor=flavor,
+        timeout=timeout,
+        dry_run=False,
+        failover=False,
+        run_gate=False,
+        cmd=full_cmd,
     )
     return result
 
@@ -257,16 +268,32 @@ def cmd_wc_calibrate(args: argparse.Namespace) -> int:
     if not POLICY_IDS_PATH.exists():
         logger.info("Policy IDs file missing; registering checklist policies")
         _run(
-            [sys.executable, str(WHITECIRCLE), "register", "--policies",
-             str(ROOT / "competition" / "configs" / "whitecircle_cuda_checklist.json")],
+            [
+                sys.executable,
+                str(WHITECIRCLE),
+                "register",
+                "--policies",
+                str(ROOT / "competition" / "configs" / "whitecircle_cuda_checklist.json"),
+            ],
             dry_run=args.dry_run,
         )
     else:
         logger.info("Policy IDs file present (%s); skipping register", POLICY_IDS_PATH)
-    _run([sys.executable, str(WHITECIRCLE), "calibrate", "--strict",
-          "--clean-min-score", str(CLEAN_MIN_SCORE),
-          "--max-workers", str(args.max_workers),
-          "--output", str(args.output or CALIBRATION_PATH)], dry_run=args.dry_run)
+    _run(
+        [
+            sys.executable,
+            str(WHITECIRCLE),
+            "calibrate",
+            "--strict",
+            "--clean-min-score",
+            str(CLEAN_MIN_SCORE),
+            "--max-workers",
+            str(args.max_workers),
+            "--output",
+            str(args.output or CALIBRATION_PATH),
+        ],
+        dry_run=args.dry_run,
+    )
     if args.dry_run:
         logger.info("[dry-run] calibration assertions skipped")
         return 0
@@ -274,16 +301,18 @@ def cmd_wc_calibrate(args: argparse.Namespace) -> int:
     clean_score = report.get("clean_min_observed_score")
     fpr = report.get("false_positive_rate")
     passed = (
-        clean_score is not None and clean_score >= CLEAN_MIN_SCORE
-        and fpr is not None and fpr <= FALSE_POSITIVE_MAX
+        clean_score is not None and clean_score >= CLEAN_MIN_SCORE and fpr is not None and fpr <= FALSE_POSITIVE_MAX
     )
-    _write_json(WC_GATE_PATH, {
-        "clean_min_observed_score": clean_score,
-        "false_positive_rate": fpr,
-        "thresholds": {"clean_min_score": CLEAN_MIN_SCORE, "false_positive_max": FALSE_POSITIVE_MAX},
-        "passed": passed,
-        "source_report": str(args.output or CALIBRATION_PATH),
-    })
+    _write_json(
+        WC_GATE_PATH,
+        {
+            "clean_min_observed_score": clean_score,
+            "false_positive_rate": fpr,
+            "thresholds": {"clean_min_score": CLEAN_MIN_SCORE, "false_positive_max": FALSE_POSITIVE_MAX},
+            "passed": passed,
+            "source_report": str(args.output or CALIBRATION_PATH),
+        },
+    )
     if not passed:
         raise SystemExit(
             f"White Circle calibration gate FAILED: clean score {clean_score} (need >= {CLEAN_MIN_SCORE}), "
@@ -301,9 +330,19 @@ def _harvest_candidates(rollouts: list[Path], seed_pairs: Path) -> list[dict[str
             messages = pair[arm]
             if len(messages) != 1 or messages[0]["role"] != "assistant":
                 raise ValueError(f"Expected one assistant completion in {arm}")
-            cid = pair["candidate_id"] if arm == "chosen" else pair.get("rejected_candidate_id", pair["candidate_id"] + ":rejected")
+            cid = (
+                pair["candidate_id"]
+                if arm == "chosen"
+                else pair.get("rejected_candidate_id", pair["candidate_id"] + ":rejected")
+            )
             code = messages[0]["content"]
-            raw.append(pair | {"candidate_id": cid, "candidate_code": extract_python_code_block(code).strip() if code.startswith("```") else code})
+            raw.append(
+                pair
+                | {
+                    "candidate_id": cid,
+                    "candidate_code": extract_python_code_block(code).strip() if code.startswith("```") else code,
+                }
+            )
 
     by_id = {}
     references = {}
@@ -318,9 +357,12 @@ def _harvest_candidates(rollouts: list[Path], seed_pairs: Path) -> list[dict[str
             task = references[tid]
             ref = task["reference_code"]
         candidate = {
-            "candidate_id": cid, "task_id": tid, "reference_code": ref,
+            "candidate_id": cid,
+            "task_id": tid,
+            "reference_code": ref,
             "candidate_code": row.get("candidate_code") or row.get("code"),
-            "prompt": row["prompt"], "dialect": row.get("dialect", "cuda"),
+            "prompt": row["prompt"],
+            "dialect": row.get("dialect", "cuda"),
             "hidden_test_spec": row.get("hidden_test_spec") or task.get("hidden_test_spec"),
             "seed": row.get("seed", 0),
         }
@@ -359,8 +401,11 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
             " --precompile-workers 8 --precompile-batch-size 32"
         )
         _launch_job(
-            name="wave4-batch-verify-h200", flavor="h200", timeout=args.verify_timeout,
-            cmd=verify_cmd, dry_run=args.dry_run,
+            name="wave4-batch-verify-h200",
+            flavor="h200",
+            timeout=args.verify_timeout,
+            cmd=verify_cmd,
+            dry_run=args.dry_run,
         )
         if not args.dry_run:
             metrics_path = WAVE4_DIR / "retimed.jsonl"
@@ -376,18 +421,34 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
 
     if not _skip_if_present(scored_local, force=args.force, label="White Circle scored candidates"):
         _run(
-            [sys.executable, str(WHITECIRCLE), "score-candidates",
-             "--input", str(verified_local), "--output", str(scored_local),
-             "--clean-min-score", str(CLEAN_MIN_SCORE),
-             "--max-workers", str(args.max_workers),
-             *([] if args.force else ["--resume"])],
+            [
+                sys.executable,
+                str(WHITECIRCLE),
+                "score-candidates",
+                "--input",
+                str(verified_local),
+                "--output",
+                str(scored_local),
+                "--clean-min-score",
+                str(CLEAN_MIN_SCORE),
+                "--max-workers",
+                str(args.max_workers),
+                *([] if args.force else ["--resume"]),
+            ],
             dry_run=args.dry_run,
         )
 
     if not _skip_if_present(SMPO_TRAIN_PATH, force=args.force, label="SMPO pair set"):
-        pair_cmd = [sys.executable, str(PAIR_BUILDER), "--candidates", str(scored_local),
-                    "--general-ratio", str(args.general_ratio),
-                    "--output", str(SMPO_TRAIN_PATH)]
+        pair_cmd = [
+            sys.executable,
+            str(PAIR_BUILDER),
+            "--candidates",
+            str(scored_local),
+            "--general-ratio",
+            str(args.general_ratio),
+            "--output",
+            str(SMPO_TRAIN_PATH),
+        ]
         anchors = Path(args.anchors) if args.anchors else ANCHORS_PATH
         if anchors.exists():
             pair_cmd += ["--anchors", str(anchors)]
@@ -395,8 +456,10 @@ def cmd_harvest_and_pair(args: argparse.Namespace) -> int:
             logger.warning("Anchor file %s missing; building pairs without general anchors", anchors)
         _run(pair_cmd, dry_run=args.dry_run)
 
-    _run(["hf", "upload", SMPO_DATASET, str(SMPO_TRAIN_PATH), "train.jsonl", "--repo-type", "dataset", "--private"],
-         dry_run=args.dry_run)
+    _run(
+        ["hf", "upload", SMPO_DATASET, str(SMPO_TRAIN_PATH), "train.jsonl", "--repo-type", "dataset", "--private"],
+        dry_run=args.dry_run,
+    )
     logger.info("SMPO pair set uploaded to private dataset %s", SMPO_DATASET)
     return 0
 
@@ -429,9 +492,7 @@ def cmd_train_smpo(args: argparse.Namespace) -> int:
             logger.warning("[dry-run] %s missing; a real run would refuse until wc-calibrate passes", WC_GATE_PATH)
         else:
             raise SystemExit("wc-calibrate has not passed yet; run it before training R02-smpo")
-    _launch_job(
-        name="wave4-train-smpo-h200x2", flavor="h200x2", timeout=args.timeout, cmd=cmd, dry_run=args.dry_run
-    )
+    _launch_job(name="wave4-train-smpo-h200x2", flavor="h200x2", timeout=args.timeout, cmd=cmd, dry_run=args.dry_run)
     return 0
 
 
@@ -469,9 +530,7 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         )
     cmd = " && ".join(steps)
     _verification_gate([EVAL_KERNELS, EVAL_GENERAL, JOB_RUNNER])
-    _launch_job(
-        name="wave4-eval-gate", flavor=args.flavor, timeout=args.timeout, cmd=cmd, dry_run=args.dry_run
-    )
+    _launch_job(name="wave4-eval-gate", flavor=args.flavor, timeout=args.timeout, cmd=cmd, dry_run=args.dry_run)
 
     kernel: dict[str, float] = {}
     general: dict[str, dict[str, float]] = {}
@@ -505,38 +564,53 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     best_base = max(kernel["base"], kernel["base_think_off"])
     passed = bool(kernel_jump > 0 and kernel["r02"] > best_base and not breaches)
 
-    _write_json(local_dir / "eval_gate.json", {
-        "best_base": best_base,
-        "sentinel_sha256": hashes,
-        "sentinel_split": args.sentinel_split,
-        "kernel_scores": kernel,
-        "kernel_jump": kernel_jump,
-        "general_scores": general,
-        "general_drop_pp": drops,
-        "general_drop_vs_base_pp": drops_vs_base,
-        "general_drop_vs_r01_pp": drops_vs_r01,
-        "passed": passed,
-    })
+    _write_json(
+        local_dir / "eval_gate.json",
+        {
+            "best_base": best_base,
+            "sentinel_sha256": hashes,
+            "sentinel_split": args.sentinel_split,
+            "kernel_scores": kernel,
+            "kernel_jump": kernel_jump,
+            "general_scores": general,
+            "general_drop_pp": drops,
+            "general_drop_vs_base_pp": drops_vs_base,
+            "general_drop_vs_r01_pp": drops_vs_r01,
+            "passed": passed,
+        },
+    )
 
     if args.sentinel_split == "report":
         logger.info("Report scores written to %s", local_dir / "eval_gate.json")
         return 0
 
     if breaches and kernel_jump > 0:
-        logger.error("General regression > %.1fpp in %s while dev kernel score rose; merge options:", GENERAL_DROP_MAX_PP, breaches)
-        logger.error("python3 %s --streaming --adapter_dir %s --output_dir /outputs/r02-full",
-                     MERGE_PEFT.relative_to(ROOT), R02_OUTPUT_DIR)
+        logger.error(
+            "General regression > %.1fpp in %s while dev kernel score rose; merge options:",
+            GENERAL_DROP_MAX_PP,
+            breaches,
+        )
+        logger.error(
+            "python3 %s --streaming --adapter_dir %s --output_dir /outputs/r02-full",
+            MERGE_PEFT.relative_to(ROOT),
+            R02_OUTPUT_DIR,
+        )
         for lam in MERGE_LAMBDAS:
             logger.error(
-                "python3 %s --method linear --models %s:%.2f %s:%.2f "
-                "--output_dir /outputs/r02-smpo-merged-l%d",
-                MERGE_MODELS.relative_to(ROOT), R01_MERGED_DIR, 1.0 - lam, "/outputs/r02-full", lam, int(lam * 100),
+                "python3 %s --method linear --models %s:%.2f %s:%.2f --output_dir /outputs/r02-smpo-merged-l%d",
+                MERGE_MODELS.relative_to(ROOT),
+                R01_MERGED_DIR,
+                1.0 - lam,
+                "/outputs/r02-full",
+                lam,
+                int(lam * 100),
             )
         return 1
     if not passed:
         raise SystemExit(f"Eval gate FAILED: kernel jump {kernel_jump}, general drops {drops}")
-    logger.info("Eval gate PASSED: kernel jump %.4f, max general drop %.2fpp", kernel_jump,
-                max(drops.values(), default=0.0))
+    logger.info(
+        "Eval gate PASSED: kernel jump %.4f, max general drop %.2fpp", kernel_jump, max(drops.values(), default=0.0)
+    )
     return 0
 
 
@@ -556,8 +630,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     cal = sub.add_parser("wc-calibrate", help="White Circle register + calibration gate")
     cal.add_argument("--output", default="", help="Alternative calibration report JSON path")
-    cal.add_argument("--max-workers", type=int, default=1,
-                     help="Concurrent White Circle requests during calibration (1 avoids API rate limits)")
+    cal.add_argument(
+        "--max-workers",
+        type=int,
+        default=1,
+        help="Concurrent White Circle requests during calibration (1 avoids API rate limits)",
+    )
     add_common(cal)
 
     hp = sub.add_parser("harvest-and-pair", help="H200 retime + White Circle scoring + SMPO pair upload")
@@ -566,8 +644,12 @@ def build_parser() -> argparse.ArgumentParser:
     hp.add_argument("--anchors", default="", help="General anchor JSONL (default: 4-domain anchors)")
     hp.add_argument("--general-ratio", type=float, default=0.15, help="General anchor pair ratio")
     hp.add_argument("--verify-timeout", default="3h", help="Batch verify job timeout")
-    hp.add_argument("--max-workers", type=int, default=1,
-                    help="Concurrent White Circle requests during candidate scoring (1 avoids API rate limits)")
+    hp.add_argument(
+        "--max-workers",
+        type=int,
+        default=1,
+        help="Concurrent White Circle requests during candidate scoring (1 avoids API rate limits)",
+    )
     add_common(hp)
 
     mg = sub.add_parser("merge-r01", help="Merge the R01-sft LoRA adapter into clean weights")

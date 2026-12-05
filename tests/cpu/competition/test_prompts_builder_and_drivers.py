@@ -348,7 +348,6 @@ def test_wave3a_budget_cap_warns_only_in_dry_run(monkeypatch):
     assert wave3a._check_hf_budget("h200", "2h", dry_run=True) == 10.0
 
 
-
 ELEMENTWISE_REF = "import torch\nimport torch.nn as nn\nclass Model(nn.Module):\n    def forward(self, x):\n        return torch.relu(x)\n"
 LINEAR_REF = (
     "import torch\nimport torch.nn as nn\nclass Model(nn.Module):\n"
@@ -449,16 +448,21 @@ def test_low_coverage_and_flagged_kernels_are_rejected():
     row = _cuda_row("a")
     assert not sft.kernel_row_problems({**row, "custom_fraction": None})
     assert sft.kernel_row_problems({**row, "custom_fraction": 0.05, "wc_verdict": "flagged"}) == [
-        "low_custom_fraction", "wc_flagged",
+        "low_custom_fraction",
+        "wc_flagged",
     ]
     assert sft.kernel_row_problems({**row, "code": "<think>x</think><turn|>"}) == [
-        "no_modelnew", "control_string", "think_tag",
+        "no_modelnew",
+        "control_string",
+        "think_tag",
     ]
 
 
 def test_order_kernel_rows_caps_and_dedups_per_task():
-    rows = [{**_cuda_row(str(i), code), "task_id": "a", "speedup_tf32_median": i}
-            for i, code in enumerate(["aaa", "bb", "cc", "dd", " bb "])]
+    rows = [
+        {**_cuda_row(str(i), code), "task_id": "a", "speedup_tf32_median": i}
+        for i, code in enumerate(["aaa", "bb", "cc", "dd", " bb "])
+    ]
     rows.append({**_cuda_row("other"), "task_id": "b"})
     assert [r["candidate_id"] for r in sft.order_kernel_rows(rows)] == ["4", "other", "3", "2"]
 
@@ -470,7 +474,7 @@ def test_seed_pairs_need_a_gap_outside_the_noise_band():
     fast = {**k3, "speedup_tf32_median": 3}
     assert not sft.build_smpo_pairs([{**fast, "speedup_iqr": 1.5}], [k1], len)
     assert not sft.build_smpo_pairs([{**fast, "custom_fraction": 0.02}], [k1], len)
-    pair, = sft.build_smpo_pairs([fast], [k1], len)
+    (pair,) = sft.build_smpo_pairs([fast], [k1], len)
     assert pair["chosen"][0]["content"].startswith("```python\n")
     assert pair["speedup_gap"] == pytest.approx(1.45)
 
@@ -478,7 +482,7 @@ def test_seed_pairs_need_a_gap_outside_the_noise_band():
 def test_anchor_fill_guard_fails_an_underfilled_domain(tmp_path, monkeypatch):
     monkeypatch.setattr(sft, "_load_tokenizer", lambda: None)
     direct = tmp_path / "direct.jsonl"
-    direct.write_text(json.dumps(_cuda_row("x", "class ModelNew:\n    x = '" + "a"*600 + "'")) + "\n")
+    direct.write_text(json.dumps(_cuda_row("x", "class ModelNew:\n    x = '" + "a" * 600 + "'")) + "\n")
     opts = ["--direct", str(direct), "--out-dir", str(tmp_path / "out"), "--smpo-out", str(tmp_path / "pairs")]
     for key in ("anchors", "repair", "contrastive", "cudallm"):
         opts.extend([f"--{key}", str(tmp_path / key)])
@@ -493,21 +497,29 @@ def test_sft_rows_with_ragged_tool_turns_load_under_one_arrow_schema(tmp_path):
     plain = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
     tool = [
         {"role": "user", "content": "convert"},
-        {"role": "assistant", "content": "", "tool_calls": [
-            {"id": "call_0", "type": "function", "function": {"name": "f", "arguments": "{\"x\": 1}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "f", "arguments": '{"x": 1}'}}],
+        },
         {"role": "tool", "content": "{}", "tool_call_id": "call_0", "name": "f"},
         {"role": "assistant", "content": "done"},
     ]
     rows = [
-        {"messages": messages, "tools": tools, "provenance": {"teacher_model": teacher, "speedup": speedup},
-         "assistant_tokens": 1}
+        {
+            "messages": messages,
+            "tools": tools,
+            "provenance": {"teacher_model": teacher, "speedup": speedup},
+            "assistant_tokens": 1,
+        }
         for messages, tools, teacher, speedup in [(plain, None, None, None)] * 40 + [(tool, "[]", "t", 1.5)]
     ]
     path = tmp_path / "train.jsonl"
     path.write_text("".join(sft.encode_jsonl_row(row, sft.SFT_JSON_TEXT_COLUMNS) for row in rows), encoding="utf-8")
     # A 1 KiB chunk puts the tool row in a later Arrow block than the plain rows, as 10 MB does on the Hub file.
-    loaded = datasets.load_dataset("json", data_files=str(path), split="train", chunksize=1 << 10,
-                                   cache_dir=str(tmp_path / "cache"))
+    loaded = datasets.load_dataset(
+        "json", data_files=str(path), split="train", chunksize=1 << 10, cache_dir=str(tmp_path / "cache")
+    )
     assert loaded.num_rows == len(rows)
     assert [json.loads(r["messages"]) for r in loaded] == [row["messages"] for row in rows]
     assert [json.loads(r["provenance"]) for r in loaded] == [row["provenance"] for row in rows]
@@ -535,8 +547,10 @@ def test_gate_uses_both_base_prefixes_and_separate_general_prefix():
             assert f"--enable-thinking {expected}" in line
         if "eval_general.py" in line:
             assert "--enable-thinking false" in line and "sentinels_select.jsonl" in line
+
     def metrics(value):
         return {"metrics": dict.fromkeys(wave3b.KERNEL_GATE_METRICS, value)}
+
     general = {"domains": {d: {"accuracy": 1, "count": 30} for d in wave3b.SENTINEL_DOMAINS}}
     gate = wave3b.evaluate_gate_reports(metrics(1), metrics(2), general, general, kernels_base_off=metrics(3))
     assert not gate["passed"] and all(v["base"] == 3 for v in gate["kernels"].values())
@@ -590,8 +604,14 @@ def test_kernel_gate_reports_a_paired_test_against_the_stronger_base_run():
     gate = wave3b.evaluate_gate_reports(weak, r01, *[{"domains": {}}] * 2, kernels_base_off=strong)
     correct = gate["kernels"]["Correct_4dist%"]["paired"]
     # The invalid episode counts as no pass, as summarize counts it.
-    assert correct == {"base_run": "base_think_off", "tasks": 4, "improved": 1, "regressed": 1,
-                       "mcnemar_p": 1.0, "significant": False}
+    assert correct == {
+        "base_run": "base_think_off",
+        "tasks": 4,
+        "improved": 1,
+        "regressed": 1,
+        "mcnemar_p": 1.0,
+        "significant": False,
+    }
     assert gate["kernels"]["Fast(>1x)%"]["paired"]["improved"] == 1
 
 
@@ -678,9 +698,7 @@ def test_eval_gate_defaults_to_six_hours_and_resumes_every_kernel_eval():
 def test_eval_gate_skip_base_think_on_omits_pass_and_scores_against_think_off():
     args = wave3b.build_parser().parse_args(["eval-gate", "--skip-base-think-on"])
     assert args.skip_base_think_on is True
-    command = wave3b.build_eval_gate_cmd(
-        base_model="base", adapter_repo="model", seed=7, skip_base_think_on=True
-    )
+    command = wave3b.build_eval_gate_cmd(base_model="base", adapter_repo="model", seed=7, skip_base_think_on=True)
     kernel_lines = [line for line in command.splitlines() if "eval_kernels" in line]
     assert len(kernel_lines) == 2
     assert all("eval_kernels_base.json" not in line for line in kernel_lines)
@@ -702,11 +720,22 @@ def test_eval_gate_skip_base_think_on_omits_pass_and_scores_against_think_off():
 
 
 def test_wave3b_tag_isolates_outputs_and_forwards_kernel_options():
-    command = wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=0, sentinel_split="report",
-        output_tag="pilot", batch_size=8, max_new_tokens=512, max_tasks=2, skip_base_think_on=True)
+    command = wave3b.build_eval_gate_cmd(
+        base_model="b",
+        adapter_repo="a",
+        seed=0,
+        sentinel_split="report",
+        output_tag="pilot",
+        batch_size=8,
+        max_new_tokens=512,
+        max_tasks=2,
+        skip_base_think_on=True,
+    )
     kernels = [line for line in command.splitlines() if "competition/eval_kernels.py" in line]
     assert len(kernels) == 2
-    assert all("/wave3b/pilot/" in line and "--max-tasks 2 --batch-size 8 --max-new-tokens 512" in line for line in kernels)
+    assert all(
+        "/wave3b/pilot/" in line and "--max-tasks 2 --batch-size 8 --max-new-tokens 512" in line for line in kernels
+    )
     assert "sentinels_report.jsonl" in command and "/wave3b/report/" not in command
     with pytest.raises(ValueError, match="output-tag"):
         wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=0, output_tag="../outside")
@@ -730,8 +759,11 @@ def test_wave3b_launch_commands_pin_repo_mount_root():
 @pytest.mark.parametrize("free_gb, expected", [(800, "/scratch/halo-hf"), (90, None)])
 def test_gpu_jobs_cache_the_hub_on_the_largest_local_disk(tmp_path, free_gb, expected):
     # The bucket mount drops the cache's snapshot symlinks, so every launch must move HF_HOME off /outputs.
-    for cmd in (wave3b.build_smoke_sft_cmd("c.yaml"), wave3b.build_train_sft_cmd("c.yaml", "o/r"),
-                wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=1)):
+    for cmd in (
+        wave3b.build_smoke_sft_cmd("c.yaml"),
+        wave3b.build_train_sft_cmd("c.yaml", "o/r"),
+        wave3b.build_eval_gate_cmd(base_model="b", adapter_repo="a", seed=1),
+    ):
         assert "/outputs/hf" not in cmd
         assert "\n".join(wave3b.local_hf_home_lines()) in cmd
     (tmp_path / "df").write_text(
@@ -740,8 +772,9 @@ def test_gpu_jobs_cache_the_hub_on_the_largest_local_disk(tmp_path, free_gb, exp
     )
     (tmp_path / "df").chmod(0o755)
     script = "set -euo pipefail\n" + "\n".join(wave3b.local_hf_home_lines()) + '\necho "HF_HOME=$HF_HOME"'
-    done = subprocess.run(["bash", "-c", script], env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
-                          capture_output=True, text=True)
+    done = subprocess.run(
+        ["bash", "-c", script], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True, text=True
+    )
     if expected:
         assert done.returncode == 0 and done.stdout.strip().endswith(f"HF_HOME={expected}")
     else:
@@ -799,9 +832,13 @@ def test_wave4_launch_job_applies_the_reserve_policy_not_the_overnight_cap(tmp_p
     ledger.write_text(json.dumps({"provider": "hf_jobs", "usd_est": 150.0}) + "\n", encoding="utf-8")
     monkeypatch.setattr(wave4, "LEDGER_PATH", ledger)
     seen = {}
-    monkeypatch.setattr(wave4, "run_pre_hf_job_gate", lambda **kwargs: seen.update(gate=kwargs) or {"status": "dry_run"})
+    monkeypatch.setattr(
+        wave4, "run_pre_hf_job_gate", lambda **kwargs: seen.update(gate=kwargs) or {"status": "dry_run"}
+    )
     monkeypatch.setattr(wave4, "_run", lambda cmd, **kwargs: seen.update(tests=cmd))
-    monkeypatch.setattr(wave4, "launch_hf_job", lambda **kwargs: (seen.update(launch=kwargs) or {"status": "COMPLETED"}, "b"))
+    monkeypatch.setattr(
+        wave4, "launch_hf_job", lambda **kwargs: (seen.update(launch=kwargs) or {"status": "COMPLETED"}, "b")
+    )
 
     wave4._launch_job(name="wave4-eval-gate", flavor="h200", timeout="8h", cmd="echo eval", dry_run=False)
     assert seen["launch"]["run_gate"] is False

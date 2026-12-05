@@ -568,9 +568,7 @@ def _normalize_property_schema(prop: Any) -> dict[str, Any]:
     elif norm_type == "object":
         sub_props = prop.get("properties")
         if isinstance(sub_props, dict) and sub_props:
-            out["properties"] = {
-                str(k): _normalize_property_schema(v) for k, v in sub_props.items() if str(k).strip()
-            }
+            out["properties"] = {str(k): _normalize_property_schema(v) for k, v in sub_props.items() if str(k).strip()}
             if isinstance(prop.get("required"), list):
                 out["required"] = [str(r) for r in prop["required"] if str(r) in out["properties"]]
     return out
@@ -580,7 +578,11 @@ def _normalize_openai_tool(raw_tool: dict[str, Any]) -> dict[str, Any] | None:
     """Convert either OpenAI-style or xLAM/APIGen flat tool dicts to canonical OpenAI tool schema."""
     if not isinstance(raw_tool, dict):
         return None
-    fn = raw_tool.get("function") if raw_tool.get("type") == "function" and isinstance(raw_tool.get("function"), dict) else raw_tool
+    fn = (
+        raw_tool.get("function")
+        if raw_tool.get("type") == "function" and isinstance(raw_tool.get("function"), dict)
+        else raw_tool
+    )
     name = fn.get("name")
     if not isinstance(name, str) or not re.match(r"^[A-Za-z_][A-Za-z0-9_.\-]*$", name.strip()):
         return None
@@ -1001,7 +1003,9 @@ def _build_knowledge_anchors(
             continue
         seen_hashes.add(ph)
         explanation_parts = [p for p in (fact1, fact2) if p]
-        reasoning = ". ".join(explanation_parts) + f". Therefore, {combined.lower()}." if explanation_parts else f"{combined}."
+        reasoning = (
+            ". ".join(explanation_parts) + f". Therefore, {combined.lower()}." if explanation_parts else f"{combined}."
+        )
         assistant_content = f"{reasoning}\n\nAnswer: {ans_key} ({ans_text})"
         rows.append(
             _make_anchor_row(
@@ -1036,7 +1040,9 @@ def _build_knowledge_anchors(
             continue
         ans_text = texts[labels.index(ans_key)].strip()
         options_block = "\n".join(f"{lbl}. {txt}" for lbl, txt in zip(labels, texts, strict=True))
-        user_content = f"Answer the following multiple-choice science question.\n\nQuestion: {question}\n{options_block}"
+        user_content = (
+            f"Answer the following multiple-choice science question.\n\nQuestion: {question}\n{options_block}"
+        )
         ph = compute_prompt_hash(user_content)
         if ph in seen_hashes or ph in sentinel_hashes:
             continue
@@ -1101,7 +1107,9 @@ def _build_math_anchors(
         if not question or cleaned is None:
             continue
         formatted_ans, _ = cleaned
-        user_content = f"Solve the following math problem step by step and end with `#### <final answer>`.\n\n{question}"
+        user_content = (
+            f"Solve the following math problem step by step and end with `#### <final answer>`.\n\n{question}"
+        )
         ph = compute_prompt_hash(user_content)
         if ph in seen_hashes or ph in sentinel_hashes:
             continue
@@ -1282,9 +1290,7 @@ def _build_sentinels(
     rng.shuffle(eligible_if)
     for idx, raw in enumerate(eligible_if[:per_domain]):
         prompt = raw["prompt"].strip()
-        cleaned_kwargs = [
-            {k: v for k, v in (kw or {}).items() if v is not None} for kw in raw["kwargs"]
-        ]
+        cleaned_kwargs = [{k: v for k, v in (kw or {}).items() if v is not None} for kw in raw["kwargs"]]
         sentinels.append(
             {
                 "sentinel_id": f"sentinel_if_{idx:04d}",

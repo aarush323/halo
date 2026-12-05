@@ -15,10 +15,13 @@ build_sft_mod = import_module("competition.pipeline.build_sft_dataset")
 
 def test_enrich_repair_rows_are_single_turn_direct_prompt_rows(tmp_path):
     candidate = {"ref_code": "ref", "turn1_code": "broken", "turn2_code": "fixed", "repair_prompt": "debug"}
-    row, = wave.enrich_verified_rows([{"candidate_id": "id", "speedup_iqr": 0.0}], {"id": candidate}, {},
-                                     tmp_path / "rows", kind="repair")
-    assert row["messages"] == [{"role": "user", "content": build_direct_cuda_prompt("ref")},
-                               {"role": "assistant", "content": format_kernel_answer("fixed")}]
+    (row,) = wave.enrich_verified_rows(
+        [{"candidate_id": "id", "speedup_iqr": 0.0}], {"id": candidate}, {}, tmp_path / "rows", kind="repair"
+    )
+    assert row["messages"] == [
+        {"role": "user", "content": build_direct_cuda_prompt("ref")},
+        {"role": "assistant", "content": format_kernel_answer("fixed")},
+    ]
     assert row["turn1_code"] == "broken" and row["speedup_iqr_source"] == "pairs"
 
 
@@ -27,7 +30,9 @@ def test_convert_cudallm_joins_responses_by_row_id(tmp_path):
     source.write_text(json.dumps({"row_id": "cudallm-sft-1", "reference_code": "ref"}))
     code = "class ModelNew: pass"
     n, index = wave.convert_cudallm_for_verifier(source, target, ["wrong", f"reasoning\n```python\n{code}\n```"])
-    assert n == 1 and index["cudallm-sft-1"]["candidate_code"] == json.loads(target.read_text())["candidate_code"] == code
+    assert (
+        n == 1 and index["cudallm-sft-1"]["candidate_code"] == json.loads(target.read_text())["candidate_code"] == code
+    )
 
 
 def test_approx_speedup_iqr():
@@ -38,8 +43,11 @@ def test_approx_speedup_iqr():
 
 def test_max_rows_stratifies_by_ops(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
-    rows = [{"ops": group, "row_id": f"{group}-{i}", "reference_code": "ref", "code": "class ModelNew: pass"}
-            for group in ("a", "b", "c") for i in range(4)]
+    rows = [
+        {"ops": group, "row_id": f"{group}-{i}", "reference_code": "ref", "code": "class ModelNew: pass"}
+        for group in ("a", "b", "c")
+        for i in range(4)
+    ]
     source.write_text("".join(json.dumps(row) + "\n" for row in rows))
     n, index = wave.convert_cudallm_for_verifier(source, target, max_rows=3)
     assert n == 3 and list(index) == ["a-0", "b-0", "c-0"]
@@ -52,7 +60,9 @@ def test_parallel_sharded_h200_verify_runs_single_gate_and_merges_in_shard_order
     launch_calls = []
 
     monkeypatch.setattr(wave, "stage_to_bucket", lambda *args, **kwargs: "/outputs/in.jsonl")
-    monkeypatch.setattr(wave, "run_pre_hf_job_gate", lambda **kwargs: gate_calls.append(kwargs) or {"status": "dry_run"})
+    monkeypatch.setattr(
+        wave, "run_pre_hf_job_gate", lambda **kwargs: gate_calls.append(kwargs) or {"status": "dry_run"}
+    )
     monkeypatch.setattr(wave, "_check_hf_budget", lambda *args, **kwargs: budget_calls.append(kwargs) or 60.0)
     monkeypatch.setattr(wave.subprocess, "run", lambda cmd, **kwargs: pytest_calls.append(cmd))
 

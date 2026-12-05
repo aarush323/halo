@@ -44,14 +44,29 @@ def main():
         scratch = own / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
         job = scratch / "job.json"
-        job.write_text(json.dumps({"candidate_code": row["candidate_code"], "dialect": "cuda", "arch": args.arch,
-                                   "cache_dir": str(own / "cache"), "scratch_dir": str(scratch)}))
+        job.write_text(
+            json.dumps(
+                {
+                    "candidate_code": row["candidate_code"],
+                    "dialect": "cuda",
+                    "arch": args.arch,
+                    "cache_dir": str(own / "cache"),
+                    "scratch_dir": str(scratch),
+                }
+            )
+        )
         (own / "cache").mkdir(exist_ok=True)
         env = os.environ | {"CUDA_VISIBLE_DEVICES": "", "TORCH_CUDA_ARCH_LIST": args.arch, "MAX_JOBS": "2"}
         try:
-            subprocess.run([sys.executable, "-I", batch.__file__, "--precompile-worker", str(job)], cwd=scratch,
-                           env=env, timeout=args.compile_timeout, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=False)
+            subprocess.run(
+                [sys.executable, "-I", batch.__file__, "--precompile-worker", str(job)],
+                cwd=scratch,
+                env=env,
+                timeout=args.compile_timeout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         except subprocess.TimeoutExpired:
             return row["candidate_id"], "compile_timeout"
         built = any((own / "cache").rglob("*.so"))

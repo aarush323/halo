@@ -13,8 +13,10 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "competition" / "scripts"))
 import batch_verify_h200 as batch  # noqa: E402
 
-GRADER = Path("/private/tmp/claude-501/-Volumes-SSD-Projects-Hackathons-white-circle-halo-halo-private/"
-              "76337e81-8329-4643-8f4d-efa85442154f/scratchpad/colabpkg/modal/grade_l4.py")
+GRADER = Path(
+    "/private/tmp/claude-501/-Volumes-SSD-Projects-Hackathons-white-circle-halo-halo-private/"
+    "76337e81-8329-4643-8f4d-efa85442154f/scratchpad/colabpkg/modal/grade_l4.py"
+)
 SHARD = 30
 
 
@@ -54,13 +56,35 @@ def main():
         path = wave_dir / f"s{i:03d}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in chunk))
         files.append(str(path))
-    print(json.dumps({"wave": state["wave"], "answers": sum(map(len, shards)), "shards": len(shards),
-                      "static_total": len(state["static"])}), flush=True)
+    print(
+        json.dumps(
+            {
+                "wave": state["wave"],
+                "answers": sum(map(len, shards)),
+                "shards": len(shards),
+                "static_total": len(state["static"]),
+            }
+        ),
+        flush=True,
+    )
     if not files:
         state_path.write_text(json.dumps(state))
         return
-    subprocess.run(["modal", "run", str(GRADER), "--files", ",".join(files), "--shard", str(SHARD),
-                    "--out", str(HERE / "or26" / "modal_out.jsonl")], check=True, cwd=GRADER.parent)
+    subprocess.run(
+        [
+            "modal",
+            "run",
+            str(GRADER),
+            "--files",
+            ",".join(files),
+            "--shard",
+            str(SHARD),
+            "--out",
+            str(HERE / "or26" / "modal_out.jsonl"),
+        ],
+        check=True,
+        cwd=GRADER.parent,
+    )
     state["sent"] += [r["candidate_id"] for chunk in shards for r in chunk]
     state["wave"] += 1
     state_path.write_text(json.dumps(state))

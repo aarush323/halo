@@ -95,7 +95,9 @@ def limited_selection(config: dict[str, Any], limit: int | None) -> dict[str, An
     return {**config, "ids": ids, "prompt_sha256": {task_id: config["prompt_sha256"][task_id] for task_id in ids}}
 
 
-def selected_problems(config: dict[str, Any], path: Path = PROBLEMS_PATH, limit: int | None = None) -> list[dict[str, Any]]:
+def selected_problems(
+    config: dict[str, Any], path: Path = PROBLEMS_PATH, limit: int | None = None
+) -> list[dict[str, Any]]:
     """The selected problems in frozen order, refusing any problem whose prompt digest moved."""
     selection = limited_selection(config, limit)
     by_id = {}
@@ -224,7 +226,9 @@ def refuse_duplicate_launch() -> None:
         raise RuntimeError(f"A diagnostic job is still active: {stage['active_job_ids']}")
 
 
-def generation_specs(config: dict[str, Any], tag: str, staged: dict[str, str], *, dry_run: bool) -> list[dict[str, Any]]:
+def generation_specs(
+    config: dict[str, Any], tag: str, staged: dict[str, str], *, dry_run: bool
+) -> list[dict[str, Any]]:
     """One job per servable model: base renders both thinking settings, the adapter arm renders one."""
     settings = config["settings"]
     specs = []
@@ -263,7 +267,9 @@ def generation_specs(config: dict[str, Any], tag: str, staged: dict[str, str], *
             str(settings["seed"]),
         ]
         lines = ["set -euo pipefail", f"mkdir -p {out}", *local_hf_home_lines(), shlex.join(command)]
-        lines.append(f"sha256sum {out}/*.jsonl > {out}/manifest.sha256.tmp && mv {out}/manifest.sha256.tmp {out}/manifest.sha256")
+        lines.append(
+            f"sha256sum {out}/*.jsonl > {out}/manifest.sha256.tmp && mv {out}/manifest.sha256.tmp {out}/manifest.sha256"
+        )
         specs.append(
             {
                 "name": f"{JOB_NAME_PREFIX}-generate-{tag}-{arm}",
@@ -533,6 +539,7 @@ def arm_counts(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def paired_test(rows: list[dict[str, Any]], left: str, right: str, field: str) -> dict[str, Any] | None:
     """Exact McNemar over the tasks both arms scored, on one verdict field."""
+
     def select(arm: str) -> list[dict[str, Any]]:
         return [
             {"task_id": row["task_id"], field: bool(row[field])}

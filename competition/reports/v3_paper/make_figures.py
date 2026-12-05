@@ -121,24 +121,30 @@ def grouped_bars(ax, labels, base_vals, v3_vals):
 def value_labels(ax, centers, base_vals, v3_vals, xmax):
     pad = 0.014 * xmax
     for center, base, v3 in zip(centers, base_vals, v3_vals, strict=True):
-        ax.text(base + pad, center + BAR_OFFSET, str(base), va="center", ha="left",
-                fontsize=8, color=INK, zorder=4)
-        ax.text(v3 + pad, center - BAR_OFFSET, str(v3), va="center", ha="left",
-                fontsize=8, color=INK, zorder=4)
+        ax.text(base + pad, center + BAR_OFFSET, str(base), va="center", ha="left", fontsize=8, color=INK, zorder=4)
+        ax.text(v3 + pad, center - BAR_OFFSET, str(v3), va="center", ha="left", fontsize=8, color=INK, zorder=4)
 
 
 def frame(fig, title, sources):
-    fig.text(0.02, 0.94, title, fontsize=9.5, fontweight="bold", color=INK,
-             ha="left", va="top")
+    fig.text(0.02, 0.94, title, fontsize=9.5, fontweight="bold", color=INK, ha="left", va="top")
     handles = [
         Patch(facecolor=BLUE, edgecolor="none", label="Base Gemma"),
         Patch(facecolor=TEAL, edgecolor="none", label="V3 epoch 1"),
     ]
-    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.02, 0.855), ncol=2,
-               frameon=False, fontsize=8, handlelength=1.0, handleheight=0.9,
-               columnspacing=1.6, handletextpad=0.5, borderpad=0.0)
-    fig.text(0.02, 0.035, sources, fontsize=6, color=MUTED, ha="left", va="bottom",
-             linespacing=1.35)
+    fig.legend(
+        handles=handles,
+        loc="upper left",
+        bbox_to_anchor=(0.02, 0.855),
+        ncol=2,
+        frameon=False,
+        fontsize=8,
+        handlelength=1.0,
+        handleheight=0.9,
+        columnspacing=1.6,
+        handletextpad=0.5,
+        borderpad=0.0,
+    )
+    fig.text(0.02, 0.035, sources, fontsize=6, color=MUTED, ha="left", va="bottom", linespacing=1.35)
 
 
 def render(title, labels, base_vals, v3_vals, sources, out_stem):
@@ -215,16 +221,19 @@ def figure_ce24(out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out-dir", default=Path(__file__).resolve().parent,
-                        type=Path, help="where the PDF and PNG pairs are written")
+    parser.add_argument(
+        "--out-dir", default=Path(__file__).resolve().parent, type=Path, help="where the PDF and PNG pairs are written"
+    )
     args = parser.parse_args()
 
-    plt.rcParams.update({
-        "font.family": "sans-serif",
-        "font.sans-serif": ["Helvetica", "Helvetica Neue", "Arial", "DejaVu Sans"],
-        "pdf.fonttype": 42,
-        "ps.fonttype": 42,
-    })
+    plt.rcParams.update(
+        {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["Helvetica", "Helvetica Neue", "Arial", "DejaVu Sans"],
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
+        }
+    )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for builder in (figure_kb197, figure_kb_level2, figure_dev48, figure_ce24):

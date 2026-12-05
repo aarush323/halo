@@ -132,9 +132,7 @@ class ProvenanceRecord:
 
 def _require_nonempty_str(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ProvenanceValidationError(
-            f"Field '{field_name}' must be a non-empty string, got {value!r}."
-        )
+        raise ProvenanceValidationError(f"Field '{field_name}' must be a non-empty string, got {value!r}.")
     return value.strip()
 
 
@@ -142,9 +140,7 @@ def _normalize_optional_str(value: Any, field_name: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise ProvenanceValidationError(
-            f"Field '{field_name}' must be a string or None, got {type(value).__name__}."
-        )
+        raise ProvenanceValidationError(f"Field '{field_name}' must be a string or None, got {type(value).__name__}.")
     stripped = value.strip()
     return stripped or None
 
@@ -171,9 +167,7 @@ def _validate_optional_float(
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ProvenanceValidationError(
-            f"Field '{field_name}' must be a finite number or None, got {value!r}."
-        )
+        raise ProvenanceValidationError(f"Field '{field_name}' must be a finite number or None, got {value!r}.")
     num = float(value)
     if not math.isfinite(num):
         raise ProvenanceValidationError(f"Field '{field_name}' must be finite, got {value!r}.")
@@ -218,8 +212,7 @@ def validate_license(license_value: Any) -> str:
     normalized = _LICENSE_ALIASES.get(raw.lower(), raw)
     if normalized not in ALLOWED_LICENSES:
         raise ProvenanceValidationError(
-            f"License {raw!r} (normalized: {normalized!r}) is not in ALLOWED_LICENSES "
-            f"{sorted(ALLOWED_LICENSES)}."
+            f"License {raw!r} (normalized: {normalized!r}) is not in ALLOWED_LICENSES {sorted(ALLOWED_LICENSES)}."
         )
     return normalized
 
@@ -244,18 +237,14 @@ def validate_provenance_record(
 
     candidate_id = _require_nonempty_str(record["candidate_id"], "candidate_id")
     source_dataset = _require_nonempty_str(record["source_dataset"], "source_dataset")
-    _reject_forbidden_patterns(
-        source_dataset, FORBIDDEN_DATASET_PATTERNS, "source_dataset", "banned source dataset"
-    )
+    _reject_forbidden_patterns(source_dataset, FORBIDDEN_DATASET_PATTERNS, "source_dataset", "banned source dataset")
     source_revision = _require_nonempty_str(record["source_revision"], "source_revision")
     source_license = validate_license(record["source_license"])
     graph_family_id = _require_nonempty_str(record["graph_family_id"], "graph_family_id")
 
     split = _require_nonempty_str(record["split"], "split").lower()
     if split not in ALLOWED_SPLITS:
-        raise ProvenanceValidationError(
-            f"Field 'split' must be one of {sorted(ALLOWED_SPLITS)}, got {split!r}."
-        )
+        raise ProvenanceValidationError(f"Field 'split' must be one of {sorted(ALLOWED_SPLITS)}, got {split!r}.")
 
     teacher_service = _normalize_optional_str(record["teacher_service"], "teacher_service")
     teacher_model = _normalize_optional_str(record["teacher_model"], "teacher_model")
@@ -276,9 +265,7 @@ def validate_provenance_record(
 
     verifier_version = _require_nonempty_str(record["verifier_version"], "verifier_version")
     compile_ok = _validate_optional_bool(record["compile_ok"], "compile_ok", required=require_kernel_metrics)
-    correct_4dist = _validate_optional_bool(
-        record["correct_4dist"], "correct_4dist", required=require_kernel_metrics
-    )
+    correct_4dist = _validate_optional_bool(record["correct_4dist"], "correct_4dist", required=require_kernel_metrics)
     speedup_tf32_median = _validate_optional_float(
         record["speedup_tf32_median"], "speedup_tf32_median", strictly_positive=True
     )
@@ -316,9 +303,7 @@ def _extract_provenance_mapping(row: dict[str, Any], line_no: int) -> dict[str, 
             try:
                 raw = json.loads(raw)
             except json.JSONDecodeError as exc:
-                raise ProvenanceValidationError(
-                    f"Line {line_no}: 'provenance' is invalid JSON string: {exc}"
-                ) from exc
+                raise ProvenanceValidationError(f"Line {line_no}: 'provenance' is invalid JSON string: {exc}") from exc
         if not isinstance(raw, dict):
             raise ProvenanceValidationError(
                 f"Line {line_no}: 'provenance' must be a JSON object, got {type(raw).__name__}."
@@ -368,9 +353,7 @@ def validate_dataset_jsonl(
                 continue
             try:
                 prov = _extract_provenance_mapping(row, line_no)
-                normalized = validate_provenance_record(
-                    prov, require_kernel_metrics=require_kernel_metrics
-                )
+                normalized = validate_provenance_record(prov, require_kernel_metrics=require_kernel_metrics)
             except ProvenanceValidationError as exc:
                 errors.append(f"Line {line_no}: {exc}")
                 continue
@@ -464,9 +447,7 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     args = _parse_args()
     if args.command == "validate":
-        summary = validate_dataset_jsonl(
-            args.path, require_kernel_metrics=args.require_kernel_metrics
-        )
+        summary = validate_dataset_jsonl(args.path, require_kernel_metrics=args.require_kernel_metrics)
         sys.stdout.write(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     elif args.command == "sample":
         sampled = sample_audit_rows(args.path, n=args.n, seed=args.seed, output_path=args.output)

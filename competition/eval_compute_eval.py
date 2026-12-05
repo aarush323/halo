@@ -348,14 +348,18 @@ def baseline_candidate(problem):
 
 def baseline_check(problems, workdir, prefix, graded_ids):
     """Prove the harness itself: every released reference solution must compile and pass its own tests."""
-    rows = [grade_candidate(baseline_candidate(problems[task_id]), problems[task_id], workdir, prefix)
-            for task_id in sorted(graded_ids)]
+    rows = [
+        grade_candidate(baseline_candidate(problems[task_id]), problems[task_id], workdir, prefix)
+        for task_id in sorted(graded_ids)
+    ]
     return {
         "tasks": len(rows),
         "compiled": sum(1 for row in rows if row["compiled"]),
         "passed": sum(1 for row in rows if row["passed"]),
-        "rows": [{"task_id": row["task_id"], "compiled": row["compiled"], "passed": row["passed"],
-                  "reason": row["reason"]} for row in rows],
+        "rows": [
+            {"task_id": row["task_id"], "compiled": row["compiled"], "passed": row["passed"], "reason": row["reason"]}
+            for row in rows
+        ],
     }
 
 
@@ -387,7 +391,9 @@ def cmd_grade(args):
         "rows": rows,
     }
     if args.baseline_check:
-        summary["baseline"] = baseline_check(problems, workdir, prefix, {candidate["task_id"] for candidate in candidates})
+        summary["baseline"] = baseline_check(
+            problems, workdir, prefix, {candidate["task_id"] for candidate in candidates}
+        )
         log(f"baseline: {summary['baseline']['passed']}/{summary['baseline']['tasks']} released solutions pass")
     write_json(Path(args.output), summary)
     sys.stdout.write(json.dumps({key: summary[key] for key in ("candidates", "compiled", "passed")}) + "\n")
@@ -424,7 +430,9 @@ def build_parser():
     grade.add_argument("--output", required=True)
     grade.add_argument("--workdir", default="/tmp/compute-eval-grade")
     grade.add_argument("--max-workers", type=int, default=4)
-    grade.add_argument("--baseline-check", action="store_true", help="Refuse a harness that fails a released solution.")
+    grade.add_argument(
+        "--baseline-check", action="store_true", help="Refuse a harness that fails a released solution."
+    )
     grade.set_defaults(func=cmd_grade)
     return parser
 
