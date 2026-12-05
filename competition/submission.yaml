@@ -178,7 +178,7 @@ builds_on:          # anyone else's published work you reused. You only get cred
   - "KernelBench-Verified, facebookresearch/kernel_bench_verified at 3fdf6fec7372a4d0cb682635f00e7bdcbc55d50e (MIT): 197-task suite, hidden tests and the official prompt"
   - "NVIDIA ComputeEval, nvidia/compute-eval at 60301f090273ee64967105ebb2eb5bad0aed3595 (prompt contract 0970b85c, NVIDIA Evaluation Dataset License): 24 evaluation problems and their compile/test grading, downloaded at run time and never redistributed"
   - "Google Gemma 4 model weights: google/gemma-4-26B-A4B-it at 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 and google/gemma-4-31b-it as the teacher"
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://huggingface.co/spaces/prathameshk421/halo-gemma-cuda-kernels"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
