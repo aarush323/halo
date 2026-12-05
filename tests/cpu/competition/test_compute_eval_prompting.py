@@ -227,6 +227,7 @@ def test_limited_selection_binds_the_staged_payload():
         stage.limited_selection(config, 0)
 
 
+@pytest.mark.skipif(not stage.PROBLEMS_PATH.is_file(), reason="ComputeEval problems not downloaded")
 def test_every_stage_of_a_batch_reads_the_same_cut_selection():
     config = stage.load_config()
     cut = stage.limited_selection(config, 5)
