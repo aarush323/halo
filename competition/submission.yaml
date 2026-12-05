@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Self-distilled Gemma 4 CUDA kernels double the compiled and correct counts on KernelBench-Verified"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "LoRA SFT (rank 32, alpha 64) of google/gemma-4-26B-A4B-it on 254 rejection-sampled synthetic CUDA rows: 196 from the model's own verified answers, 45 from a gemma-4-31b-it teacher slice and 13 DeepSeek-V4.1-Flash repairs, built and trained end to end with Halo on 2x H200 for 254 steps. On all 197 KernelBench-Verified L1/L2 tasks the compiled count rises 45 to 93 and the correct count 11 to 22; on 24 NVIDIA ComputeEval problems passed rises 11 to 14."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +54,14 @@ base_commit: "2ffbfc15639dc288163214618e17a2e76d63c1fa"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
-  gpus: 1           # GPUs it needs, 1 to 8, on one node
+  # The eval command, run for the base model; the fine-tuned side uses finetune.eval_command. competition/ is
+  # new relative to base_commit (see notes), so the "same command on the base commit" clause is met by scoring
+  # the base model with the same command and protocol, not by running this file at base_commit.
+  command: "python3 competition/pipeline/score_kb197.py --model google/gemma-4-26B-A4B-it --seed 42 --output /tmp/kb197-base-42"
+  config: "competition/configs/v3_sft_gemma4_lora.yaml"  # the training recipe
+  gpus: 1           # the eval needs one H200; training used two
   hardware: "H200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  minutes: 45       # one arm (generation plus verification), model download included
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +71,27 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "compiled tasks on KernelBench-Verified L1+L2 (197 tasks)"  # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "tasks, maximum 197"
+  baseline: 45      # headline number WITHOUT your change (base commit, or the base model)
+  value: 93         # the same WITH it
+  repeats: 1        # how many times you measured each side. At least 3.
+  seed: 42
+  conditions: "Base google/gemma-4-26B-A4B-it (revision 4d7ae498) vs the v3 checkpoint-127 adapter, one sample per task, thinking on, Halo prompt and chat template, sampling knobs from the model generation config with per-task seeds from sha256(seed:task_id), 16384 new-token cap, hardened timing (10 warmups, 30 shuffled blocks with cache flush, four input scalings), H200 141GB, vLLM 0.32.0 engine with the adapter folded into the checkpoint; no invalid episodes."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "correct tasks, L1+L2 (197)", baseline: 11, value: 22}
+    - {label: "correct and faster than 1x (197)", baseline: 5, value: 9}
+    - {label: "correct and faster than 1.5x (197)", baseline: 2, value: 4}
+    - {label: "correct-only geomean speedup (197)", baseline: 0.543, value: 0.377}
+    - {label: "ComputeEval passed (24 problems)", baseline: 11, value: 14}
+    - {label: "ComputeEval compiled (24 problems)", baseline: 14, value: 15}
+    - {label: "dev48 correct, Halo prompt", baseline: 8, value: 10}
+    - {label: "dev48 correct, official KernelBench prompt", baseline: 30, value: 27}
+    - {label: "general sentinels mean (120 items)", baseline: 0.875, value: 0.858}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -104,13 +116,17 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "competition/configs/v3_sft_gemma4_lora.yaml"
+  command: "torchrun --nproc_per_node=2 scripts/training/sft.py competition/configs/v3_sft_gemma4_lora.yaml"  # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  dataset_code: "competition/rft/build_v3.py with competition/rft/gen_or.py, competition/rft/teacher31b.py, competition/rft/fixer.py"  # path of the code that generated it
+  generated_with:       # models that generated the data, each as "<service>: <model>"
+    - "vLLM self-sampling: google/gemma-4-26B-A4B-it (107 rows)"
+    - "OpenRouter: google/gemma-4-26b-a4b-it (89 rows)"
+    - "OpenRouter: google/gemma-4-31b-it (45 rows)"
+    - "Baseten: deepseek-ai/DeepSeek-V4.1-Flash (13 repair rows)"
+  eval_command: "python3 competition/pipeline/score_kb197.py --model \"$MODEL\" --seed \"$SEED\" --output \"/tmp/kb197-$SEED\""  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "KernelBench-Verified L1/L2 (197 tasks) vendored at competition/vendor/kernel_bench_verified (facebookresearch/kernel_bench_verified @ 3fdf6fec); the 24-problem ComputeEval slice is pinned in competition/configs/compute_eval_diagnostic.json (nvidia/compute-eval @ 60301f09)"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -149,16 +165,28 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on:          # anyone else's published work you reused. You only get credit for what you add on top.
+  - "Halo, whitecircle/halo competition branch at 2ffbfc15639dc288163214618e17a2e76d63c1fa: training framework, configs and this submission's starting point"
+  - "KernelBench-Verified, facebookresearch/kernel_bench_verified at 3fdf6fec7372a4d0cb682635f00e7bdcbc55d50e (MIT): 197-task suite, hidden tests and the official prompt"
+  - "NVIDIA ComputeEval, nvidia/compute-eval at 60301f090273ee64967105ebb2eb5bad0aed3595 (prompt contract 0970b85c): 24 evaluation problems and their compile/test grading"
+  - "Google Gemma 4 model weights: google/gemma-4-26B-A4B-it at 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 and google/gemma-4-31b-it as the teacher"
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts:          # paths with logs, traces or profiles
+  - "competition/artifacts/kb197/"
+  - "competition/artifacts/dev48/"
+  - "competition/artifacts/compute_eval/"
+  - "competition/artifacts/training/"
+  - "competition/artifacts/data/"
+  - "competition/artifacts/jobs.jsonl"
+  - "competition/reports/v3_vs_base.md"
+  - "competition/reports/v3_paper/main.pdf"
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+notes: "competition/ is new relative to base_commit (base holds only setup.sh, submission.yaml and SUBMISSION.md there), so the base side is scored by the same command and protocol with --model google/gemma-4-26B-A4B-it, not by running this eval at base_commit. The measured arms ran in the public Halo image public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0; on the plain hopper-1.3.0 image the same command uses the transformers engine, prints engine=transformers, and needs no installs or new config keys."  # free form: anything else the judges should know
+limitations: "One sample per task and one measured seed (42); the judges' three-seed rerun is not yet measured here. The correct-count gain (+11 tasks) has p=0.052, 95% CI +0.5 to +11.2 points. The correct-only geomean speedup falls from 0.543 to 0.377 because the adapter solves harder tasks that are individually slower; the fast-tier counts rise and both are reported. Under the official KernelBench prompt on the same 48 dev tasks the adapter scores 27 against the base's 30. General sentinels slip from 0.875 to 0.858 of 120 items (2 regressed, p=0.5). ComputeEval gains are not significant at 24 problems (p=0.45). Only Gemma-4 26B-A4B was tested."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
