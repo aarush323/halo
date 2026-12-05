@@ -25,6 +25,7 @@ import json
 import re
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -79,8 +80,13 @@ def verified_sources(suite, vendor):
         }
     sha = (Path(vendor) / "UPSTREAM_COMMIT.txt").read_text().strip()
     url = f"https://codeload.github.com/facebookresearch/kernel_bench_verified/tar.gz/{sha}"
-    with urllib.request.urlopen(url) as response:
-        archive_bytes = response.read()
+    try:
+        with urllib.request.urlopen(url) as response:
+            archive_bytes = response.read()
+    except urllib.error.URLError as error:
+        raise SystemExit(
+            f"cannot download the reference tar ({error}); pass --suite pointing at a kernel_bench_verified checkout"
+        ) from error
     sources = {}
     with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
         for item in archive:
