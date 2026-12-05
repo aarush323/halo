@@ -14,11 +14,19 @@ update this file in the same commit as the manifest, and state no number here th
 - Branch of the public fork that holds the final code: work
 - Adapter: `prathameshk421/gemma-4-26b-a4b-halo-v3-sft` · Dataset: `prathameshk421/halo-v3-gemma-cuda-sft` (both public by the final submission; the dataset repo also holds the agent trajectories archive)
 
-## What changed and why
+## What it is
 
-We post-train `google/gemma-4-26B-A4B-it` with Halo LoRA SFT (rank 32, alpha 64) on 254 synthetic CUDA rows: 196 come from the base model's own answers that passed the grader, 45 from a `gemma-4-31b-it` teacher slice, and 13 are DeepSeek-V4.1-Flash repairs of failed attempts. Every row keeps the model's reasoning plus the visible code, and selection caps two rows per task and eight distinct tasks per op-graph family. Training ran for 254 steps on 2x H200 (the full dataset and recipe are filed in the manifest). The point is rejection-sampled self-distillation: the adapter learns from answers the model itself could get right, so the reasoning style it imitates is one it already produces.
+A LoRA adapter for `google/gemma-4-26B-A4B-it` that writes CUDA kernels for PyTorch modules. You give the model a PyTorch reference module. It writes a `ModelNew` class with an inline CUDA kernel. On the 197 KernelBench-Verified L1/L2 tasks, the adapter's kernels compile on 93 tasks, against 45 for the base model.
 
-## Result
+The adapter is small, so it runs where the base model runs. We serve it with vLLM 0.32.0 on one H200.
+
+## How we made it
+
+We trained the model on its own correct answers. The pipeline samples a kernel for a synthetic PyTorch task, then grades it for compile, correctness and speed. It keeps only the kernels that pass. Each kept row holds the model's reasoning and its final code.
+
+The training set has 254 rows. 196 rows are the base model's own verified answers. 45 rows come from a `gemma-4-31b-it` teacher, and 13 rows are DeepSeek-V4.1-Flash repairs of failed attempts. Selection keeps at most two rows per task and eight tasks per op-graph family. We trained with Halo LoRA SFT (rank 32, alpha 64) on 2x H200, for a 2-epoch run of 254 steps. The submitted adapter is `checkpoint-127`, the end of epoch 1. The recipe and the data builder are in the manifest.
+
+## How we measured
 
 We spent our eval budget on breadth. The headline runs the full 197-task KernelBench-Verified L1/L2 set, base and v3 compared task by task at seed 42. Compiled kernels rise from 45 to 93 and correct kernels from 11 to 22 (paired 95% CI +0.5 to +11.2 points, McNemar p = 0.052).
 
@@ -26,7 +34,13 @@ We ran the seed check on NVIDIA ComputeEval, where three seeds cost under $4. It
 
 The eval command takes `--seed`, so the three-seed KB197 rerun is one command per seed.
 
-Correct-and-faster counts rise from 5 to 9 (>1x) and from 2 to 4 (>1.5x), while the correct-only geomean speedup falls from 0.543 to 0.377 because more hard tasks are solved. The internal 48-task dev set moves 8 to 10 under the Halo prompt but 30 to 27 under the official KernelBench prompt, and 120 general sentinel items slip from 0.875 to 0.858. All conditions are in the manifest's `result.conditions`; every per-seed ComputeEval point, including compiled and extractable-file counts, is in `result.points`; the settings and paired tests are in `competition/artifacts/compute_eval/report.json`, and the report in `competition/reports/` carries every table and its source file.
+## Other results
+
+On the 197 tasks, correct kernels faster than PyTorch go from 5 to 9, and those faster than 1.5x from 2 to 4. The correct-only geomean speedup falls from 0.543 to 0.377, because v3 is correct on more Level 2 tasks.
+
+The prompt matters. On our 48-task dev set, the adapter goes from 8 to 10 correct under the Halo prompt. Under the official KernelBench prompt on the same tasks, the base scores 30 and the adapter 27. On 120 general items, the mean goes from 0.875 to 0.858.
+
+The manifest's `result.conditions` holds the exact settings. `result.points` holds every point we measured, and `competition/reports/` holds the full report and paper.
 
 ## How to reproduce
 
@@ -39,18 +53,18 @@ MODEL=<checkpoint-repo> SEED=42 python3 competition/pipeline/score_kb197.py --mo
 #   python3 competition/score_compute_eval.py --model <repo> --seed <SEED> --output /tmp/compute-eval-<SEED>
 ```
 
-One H200, about 45 minutes per KernelBench arm with the model download. `score_kb197.py` runs in the public Halo images with no installs: `vllm-0.32.0-1.3.0` (`engine=vllm`, the measured arms) and `hopper-1.3.0` (`engine=transformers`). The ComputeEval eval needs the vLLM image for serving and grading (`vllm-0.32.0-1.3.0`); the ComputeEval dataset is public and not gated, downloaded at the pinned revision with its sha256 checked at run time, so none of it is redistributed here. The eval code is new relative to `base_commit`, so the base model is scored with this same command rather than at the base checkout.
+One KernelBench arm takes about 45 minutes on one H200, with the model download. `score_kb197.py` runs in the public Halo images with no installs: `vllm-0.32.0-1.3.0` (`engine=vllm`, used for the measured arms) and `hopper-1.3.0` (`engine=transformers`). The ComputeEval eval needs the `vllm-0.32.0-1.3.0` image. It downloads the public ComputeEval dataset at a pinned revision and checks its sha256, so we redistribute none of it. The eval code is new relative to `base_commit`, so we score the base model with the same command, not at the base checkout.
 
 ## What it builds on
 
 - [Halo](https://github.com/whitecircle/halo) competition branch `2ffbfc15`: framework and starting point.
-- [KernelBench-Verified](https://github.com/facebookresearch/kernel_bench_verified) at `3fdf6fec` (MIT): the 197-task suite, hidden tests and the official prompt we compare under.
-- [NVIDIA ComputeEval](https://github.com/NVIDIA/compute-eval) at `60301f09` (prompt contract `0970b85c`, NVIDIA Evaluation Dataset License): the 24-problem slice and its grading, downloaded by the eval at run time and never redistributed.
-- Gemma 4 weights: `google/gemma-4-26B-A4B-it` at `4d7ae498` and `google/gemma-4-31b-it` as the teacher.
+- [KernelBench-Verified](https://github.com/facebookresearch/kernel_bench_verified) at `3fdf6fec` (MIT): the 197-task suite, hidden tests and the official prompt.
+- [NVIDIA ComputeEval](https://github.com/NVIDIA/compute-eval) at `60301f09` (prompt contract `0970b85c`, NVIDIA Evaluation Dataset License): the 24-problem slice and its grading, downloaded at run time and never redistributed.
+- Gemma 4 weights: `google/gemma-4-26B-A4B-it` at `4d7ae498`, and `google/gemma-4-31b-it` as the teacher.
 
 ## Limits
 
-One paired seed 42 for the 197-task headline; the seed sweep ran on NVIDIA ComputeEval over 3 seeds, every point in `result.points` and above. The correct-count gain is not conventionally significant at 197 tasks. The seed check shows how much sampling moves this model. v3 passes 7 to 14 of 24 across seeds, the base 11 to 12, and v3 more often finishes without writing code, 11 of 24 at seed 44 against 7. The official-prompt dev48 arm regresses and the sentinel mean slips slightly. Only Gemma-4 26B-A4B was tested, and the recipe has not been tried on other families. The manifest's `limitations` field repeats these in full.
+The 197-task headline is one paired seed (42). We ran the seed sweep on NVIDIA ComputeEval, over 3 seeds, and found no gain there. The correct-count gain on 197 tasks does not reach p < 0.05. The adapter does not beat the base under the official KernelBench prompt, and the general mean drops slightly. We tested only Gemma-4 26B-A4B. The manifest's `limitations` field lists all of these.
 
 ## Acknowledgment
 

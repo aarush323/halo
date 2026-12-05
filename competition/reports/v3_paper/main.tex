@@ -18,7 +18,7 @@
 \newcommand{\best}[1]{\textbf{#1}}
 \newcommand{\bx}{\ensuremath{\times}}
 
-\title{\vspace{-1.3cm}\textbf{Self-Distilled CUDA Kernels:\\ Fine-Tuning Gemma 4 26B-A4B\\ for Verified Kernel Generation}}
+\title{\vspace{-1.3cm}\textbf{Self-Distilled CUDA Kernels:\\ LoRA Fine-Tuning of Gemma 4 26B-A4B\\ on Verified Self-Samples}}
 
 \author{
 \small Halo Competition, track \texttt{ft-gemma}\\[2pt]
@@ -31,27 +31,21 @@
 \maketitle
 
 \begin{abstract}
-\noindent We fine-tune \texttt{google/gemma-4-26B-A4B-it} on its own verified outputs and measure the
-result, v3, against the base model on 197 KernelBench-Verified tasks. On both headline metrics v3
-\best{doubles the base model}. Compiled kernels rise from 45 to 93 of 197, \best{$+106.7\%$} or
-$2.07\bx$, with a 95\% confidence interval on the paired difference of $+16.2$ to $+32.5$ percentage
-points ($p=9.0\bx10^{-8}$). Kernels correct on all four input scalings rise from 11 to 22,
-\best{$+100\%$} or exactly $2.00\bx$ ($p=0.052$, CI $+0.5$ to $+11.2$ points). In the benchmark's own
-percentage format, the compile rate moves from \best{22.8\% to 47.2\%} ($+24.4$ points) and the correct
-rate from \best{5.6\% to 11.2\%}. Kernels faster than PyTorch rise from 5 to 9 ($+80\%$), and those
-above $1.5\bx$ from 2 to 4 ($+100\%$). Level 2 carries the gain: compiled kernels rise $+200\%$ (13 to
-39) and correct kernels $+157\%$ (7 to 18). On a fixed 24-problem NVIDIA ComputeEval subset, a three-seed
-check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the
-base stays at 11 to 12, and v3 more often finishes its reasoning without writing code (11 of 24 at seed 44
-against 7). General capability is retained at \best{98.3\%} (118 of 120 held-out items).\smallskip
+\noindent We fine-tune \texttt{google/gemma-4-26B-A4B-it} with a LoRA adapter on 254 CUDA kernel
+solutions that passed an executable verifier, 196 of them sampled from the base model itself. We compare
+the adapter, v3, with the base model on the 197 Level 1 and Level 2 tasks of KernelBench-Verified, one
+sample per task at seed 42, with the same prompt, extractor and grader for both arms. Compiled kernels
+rise from 45 to 93 (paired 95\% CI $+16.2$ to $+32.5$ points, McNemar $p=9.0\bx10^{-8}$). Kernels
+correct on all four input scalings rise from 11 to 22 (CI $+0.5$ to $+11.2$ points, $p=0.052$). Most of
+the gain is on Level 2. The correct-only geometric-mean speedup falls from 0.54 to 0.38. On a fixed
+24-problem NVIDIA ComputeEval subset we ran three seeds: v3 passes 7 to 14 problems across seeds and the
+base 11 to 12, so we find no gain there, and v3 more often ends without writing code. On 120 general
+items, 2 regress and none improve ($p=0.5$).\smallskip
 
-\noindent A doubling is worth reporting only if a passing kernel means what it says. KernelBench-Verified
-documents that generated kernels can pass a finite correctness check while remaining wrong, so we also
-report the infrastructure that closes that gap: an abstract-syntax static gate that runs before any GPU
-is allocated, a verifier that applies the benchmark's four deterministic input scalings together with
-runtime integrity checks, sandboxed tiered grading in which no untrusted kernel touches the development
-host, and a CUDA execution discipline that keeps timings isolated. We report the two data recipes that
-failed as well.
+\noindent Generated kernels can pass a finite correctness check while being wrong \cite{kbv}, so we also
+describe the grading stack: a static syntax gate that runs before any GPU is allocated, a verifier that
+applies the benchmark's four input scalings with runtime integrity checks, tiered sandboxed grading, and
+isolated CUDA timing.
 \end{abstract}
 
 \section{Introduction}
@@ -62,26 +56,22 @@ between a benchmark result and a benchmark fiction sits in details that a text-b
 KernelBench-Verified makes this point directly: generated kernels can exploit weaknesses in finite
 correctness tests, appearing correct and fast to a harness that checks too little \cite{kbv}.
 
-We ask whether a mid-sized open model can be made substantially better at this task by training it on
-its own verified outputs. Across 197 KernelBench-Verified Level 1 and Level 2 tasks, with one
-sample per task and a single prompt, extractor and grader shared by both arms, v3 doubles the compiled
-count and doubles the correct count. The compile gain is the strongest paired effect we have measured in
-this project: 65 tasks improved against 17 regressed, $p=9.0\bx10^{-8}$, with an interval of $+16.2$ to
-$+32.5$ points. The correctness gain sits at $p=0.052$ on 197 paired tasks, with an interval of $+0.5$ to
-$+11.2$ points. We report it as a real gain with the sample size it has, rather than presenting it as
-more than the data supports.
+We ask whether a mid-sized open model gets better at this task when we train it on its own verified
+outputs. Across 197 KernelBench-Verified Level 1 and Level 2 tasks, with one sample per task and one
+prompt, extractor and grader shared by both arms, the compiled count goes from 45 to 93 and the correct
+count from 11 to 22. On compilation, 65 tasks improved and 17 regressed ($p=9.0\bx10^{-8}$). On
+correctness, 19 improved and 8 regressed ($p=0.052$); the interval excludes zero but the test does not
+reach the 0.05 level, and this is one seed.
 
 Our contributions are:
 \begin{itemize}
-  \item A self-distillation pipeline that turns sampling into 254 verified training rows, with a firewall
+  \item A self-distillation pipeline that turns sampling into 254 verified training rows, with a filter
         against evaluation leakage and a logged reason for every rejected row.
-  \item A grading stack built to survive untrusted code: a static gate before any GPU, the benchmark's
-        four input scalings plus runtime integrity checks, tiered sandboxed execution, and CUDA timing
-        isolation.
-  \item A measured \best{doubling} of both headline metrics on 197 tasks, with paired statistics,
-        confidence intervals and a per-level breakdown.
-  \item A record of every recipe we tried, including the two that failed and the round that scored zero,
-        because failure shaped the pipeline more than success did.
+  \item A grading stack for untrusted code: a static gate before any GPU, the benchmark's four input
+        scalings plus runtime integrity checks, tiered sandboxed execution, and isolated CUDA timing.
+  \item A paired comparison on 197 tasks with confidence intervals and a per-level breakdown, and a
+        three-seed check on a second benchmark that shows the seed-to-seed spread.
+  \item A record of the earlier round that scored 0 of 48 on our dev set, and what we changed after it.
 \end{itemize}
 
 \section{Related work}
@@ -112,7 +102,7 @@ vLLM \cite{vllm}; training used TRL and PEFT \cite{trl}.
 
 \section{Pipeline}
 
-Figure~\ref{fig:pipeline} shows the pipeline from end to end. Tasks are generated across four families
+Figure~\ref{fig:pipeline} shows the pipeline from end to end. Tasks are generated in four classes
 and sampled once per task with thinking enabled. Each answer passes a static gate, then the verifier, then
 the selection filters. The survivors become LoRA training rows.
 
@@ -124,11 +114,11 @@ the selection filters. The survivors become LoRA training rows.
   \label{fig:pipeline}
 \end{figure*}
 
-\subsection{Task families and sampling}
-Tasks fall into four families: layout and odd-tail indexing, memory-bound operations, compute (GEMM-like)
+\subsection{Tasks and sampling}
+Tasks fall into four classes and 52 op-graph families. The classes are layout and odd-tail indexing, memory-bound operations, compute (GEMM-like)
 work, and reductions and scans. Each task includes a reference implementation, its input scalings and a
 PyTorch baseline. Answers come from Gemma 4 26B-A4B \cite{gemma} with thinking enabled, through vLLM on
-H200 for one batch and a hosted API for another, at a 16{,}384-token cap.
+H200 for one batch and OpenRouter for another, at a 16{,}384-token cap.
 
 \subsection{A static gate before the GPU}
 Every candidate is parsed into an abstract syntax tree and audited before a GPU is allocated
@@ -157,13 +147,13 @@ pass. Beyond the scalings, the verifier checks the cases a cooperative-looking k
   \item the forward must actually dispatch a kernel;
   \item non-finite counts in the reference are recorded for each scaling.
 \end{itemize}
-The verifier never returns a false pass, so a correct row is safe to train on. Speed
-is measured under a hardened schedule of 10 warmup and 30 measured blocks, against the harness default of
-3 and 10, because a 10-block measurement of a kernel near the noise floor is not a measurement.
+These checks lower the rate of false passes; they cannot prove that a kernel is correct for every
+input. Speed is measured under a hardened schedule of 10 warmup and 30 measured blocks, against the
+harness default of 3 and 10, because 10 blocks give too much spread for a kernel near the noise floor.
 
 \subsection{Selection}
 Correctness alone does not make a good training row. We drop a row, and log the reason, when any of the
-following holds: it hit the output cap; it exceeds 14{,}000 tokens; it is not one clean turn, or does not
+following holds: it hit the output cap; it has more than 16{,}000 generated tokens; it is not one clean turn, or does not
 carry exactly two code fences; it leaks evaluation data, meaning that its family or reference hash
 matches a dev or locked-out task, or that its 5-gram Jaccard similarity to one is at least 0.8; its code
 duplicates a kept row; or a per-task limit, a per-family cap or the reduction-share cap would be
@@ -173,20 +163,21 @@ exceeded.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{lrrrr}
+  \begin{tabular}{lrrl}
     \toprule
-    Source & Rows & Share & Platform & Grade \\
+    Source & Rows & Share & Sampled through \\
     \midrule
-    Gemma 26B, vLLM          & 107 & 42.1\% & H200          & H200 \\
-    Gemma 26B, hosted API    &  89 & 35.0\% & API           & L4 \\
-    Gemma 31B, dense teacher &  45 & 17.7\% & H200          & L4 \\
-    DeepSeek repairs         &  13 &  5.1\% & API           & L4 \\
+    Gemma 26B (student)      & 107 & 42.1\% & vLLM, H200 \\
+    Gemma 26B (student)      &  89 & 35.0\% & OpenRouter \\
+    Gemma 31B (teacher)      &  45 & 17.7\% & OpenRouter \\
+    DeepSeek-V4.1-Flash repairs & 13 &  5.1\% & Baseten \\
     \midrule
-    Total                    & 254 & 100\%  &               & \\
+    Total                    & 254 & 100\%  & \\
     \bottomrule
   \end{tabular}
-  \caption{Training set composition. Families: layout 61, memory 72, GEMM 45, reduction 76. Every row
-  carries its own reasoning trace. Counts from \texttt{v3\_stats.json}.}
+  \caption{Training set composition, 241 tasks. Classes: layout 61, memory 72, GEMM 45, reduction 76. Every row
+  carries its own reasoning trace. 42 rows were graded on H200 and 212 on L4 or T4. Counts from
+  \texttt{v3\_stats.json}.}
   \label{tab:data}
 \end{table}
 
@@ -204,19 +195,18 @@ reasoning trace, then its final code.
 
 \section{Sandboxed grading}
 
-Compiling and running thousands of
-kernels written by a language model, on hardware we do not own, without letting one bad kernel take down a
-host or a budget, is the expensive and dangerous part of this project. We grade in tiers, cheapest first.
+We compile and run thousands of model-written kernels on rented hardware, and one bad kernel can hang a
+host or burn GPU time. We grade in tiers, cheapest first.
 
 \begin{table*}[t]
   \centering
   \small
   \begin{tabular}{p{2.4cm}p{6.2cm}p{7.1cm}}
     \toprule
-    Layer & Implementation & Why it earns its place \\
+    Layer & Implementation & Purpose \\
     \midrule
     Static gate & AST audit of imports, exports, native source and precision on the laptop, before any
-    GPU & Rejects unusable or dishonest candidates for free. Catches the
+    GPU & Rejects unusable or contract-breaking candidates at no GPU cost. Catches the
     \texttt{load\_inline}/\texttt{cpp\_sources} mismatch that otherwise costs a GPU minute per miss. \\
     \addlinespace
     Screening sandbox & One Modal L4 container per shard, charged to platform credit & Bulk grading at no
@@ -247,9 +237,8 @@ rows it had not finished.
 
 \section{CUDA execution discipline}
 
-Grading a CUDA kernel fairly is harder than running it. Two effects dominate when care is absent: the
-measured kernel competes for the GPU with everything else that is starting up, and the process that should
-be idle is allocating a CUDA context. The evaluation driver \cite{fasteval} handles both
+Two effects distort a kernel timing: the measured kernel shares the GPU with processes that are starting
+up, and an idle process can hold a CUDA context. The evaluation driver \cite{fasteval} handles both
 explicitly. It replaces only the harness's batch loop and leaves scoring, timeouts and result recording to
 the upstream code.
 
@@ -307,57 +296,58 @@ problems, with thinking enabled for both arms, one sample per problem, temperatu
 \begin{table*}[t]
   \centering
   \small
-  \begin{tabular}{lcccccc}
+  \begin{tabular}{lcccc}
     \toprule
-    Metric (197 tasks) & Base & v3 & Absolute & Relative & Ratio & Rate, base to v3 \\
+    Metric (197 tasks) & Base & v3 & Difference & Rate, base to v3 \\
     \midrule
-    Compiled                & 45 & 93 & $+48$ & $\best{+106.7\%}$ & $\best{2.07\bx}$ & 22.8\% to 47.2\% ($+24.4$ pts) \\
-    Correct, all 4 scalings & 11 & 22 & $+11$ & $\best{+100.0\%}$ & $\best{2.00\bx}$ & 5.6\% to 11.2\% ($+5.6$ pts) \\
-    Faster than PyTorch     &  5 &  9 & $+4$  & $+80.0\%$  & $1.80\bx$ & 2.5\% to 4.6\% ($+2.0$ pts) \\
-    Faster than $1.25\bx$   &  3 &  5 & $+2$  & $+66.7\%$  & $1.67\bx$ & 1.5\% to 2.5\% ($+1.0$ pts) \\
-    Faster than $1.5\bx$    &  2 &  4 & $+2$  & $\best{+100.0\%}$ & $2.00\bx$ & 1.0\% to 2.0\% ($+1.0$ pts) \\
+    Compiled                & 45 & 93 & $+48$ & 22.8\% to 47.2\% \\
+    Correct, all 4 scalings & 11 & 22 & $+11$ & 5.6\% to 11.2\% \\
+    Faster than PyTorch     &  5 &  9 & $+4$  & 2.5\% to 4.6\% \\
+    Faster than $1.25\bx$   &  3 &  5 & $+2$  & 1.5\% to 2.5\% \\
+    Faster than $1.5\bx$    &  2 &  4 & $+2$  & 1.0\% to 2.0\% \\
     \midrule
-    Output-cap hits         & 27 & 26 & $-1$  & $-3.7\%$ & --- & 13.7\% to 13.2\% \\
+    Output-cap hits         & 27 & 26 & $-1$  & 13.7\% to 13.2\% \\
+    Correct-only geomean speedup & 0.543 & 0.377 & $-0.166$ & --- \\
     \bottomrule
   \end{tabular}
-  \caption{Results at a glance. Every metric except cap hits moves up, and both headline metrics double.
-  Source: \texttt{competition/artifacts/kb197/comparison.json}.}
+  \caption{KernelBench-Verified L1/L2, seed 42, one sample per task. Source:
+  \texttt{competition/artifacts/kb197/comparison.json}.}
   \label{tab:glance}
 \end{table*}
 
-\subsection{Doubling on KernelBench-Verified}
-Table~\ref{tab:glance} and Figure~\ref{fig:headline} report the main result. Compiled kernels go from 45 to
-93 of 197, $+106.7\%$, a ratio of $2.07\bx$. Kernels correct on all four scalings go from 11 to 22, exactly
-$2.00\bx$. In the benchmark's own format, the compile rate moves from 22.8\% to 47.2\%, a gain of 24.4
-points, which is roughly one task in four that used to fail to build and now builds. The correct rate
-moves from 5.6\% to 11.2\%.
+\subsection{KernelBench-Verified}
+Table~\ref{tab:glance} and Figure~\ref{fig:headline} give the main result. Compiled kernels go from 45 to
+93 of 197, so the compile rate moves from 22.8\% to 47.2\%. Kernels correct on all four scalings go from 11
+to 22, a correct rate of 5.6\% to 11.2\%. Kernels faster than PyTorch go from 5 to 9, and those above
+$1.5\bx$ from 2 to 4. Output-cap hits go from 27 to 26 with the same cap for both arms, so the gain does
+not come from longer answers.
 
-Speed moves in the same direction. Kernels faster than PyTorch rise from 5 to 9 ($+80\%$), those above
-$1.25\bx$ from 3 to 5 ($+66.7\%$), and those above $1.5\bx$ from 2 to 4 ($+100\%$). Output-cap hits fall
-from 27 to 26, so the gain does not come from more tokens, since the cap is identical for both arms.
+The correct-only geometric-mean speedup falls from 0.543 to 0.377. The mean is taken over a different
+set of tasks for each arm: v3 is correct on 11 more tasks, and the whole net gain is on Level 2 fused
+chains. So the count of fast kernels rises while the mean speedup of correct kernels falls. We did not
+test the cause further.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{fig_headline.pdf}
-  \caption{KernelBench-Verified L1/L2, 197 tasks, one sample per task, with an identical prompt, extractor
-  and grader. Compiled $2.07\bx$, correct $2.00\bx$.}
+  \caption{KernelBench-Verified L1/L2, 197 tasks, seed 42, one sample per task, with the same prompt,
+  extractor and grader for both arms.}
   \label{fig:headline}
 \end{figure}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{fig_deltas.pdf}
-  \caption{Percentage points gained on each metric of the 197-task benchmark. The compile rate leads with
-  $+24.4$ points.}
+  \caption{Change in percentage points on each metric of the 197-task benchmark, seed 42.}
   \label{fig:deltas}
 \end{figure}
 
 \subsection{Paired statistics}
 Table~\ref{tab:paired} reports paired outcomes on the same 197 tasks. On compiled kernels, 65 tasks
 improved and 17 regressed, $p=9.0\bx10^{-8}$, with an interval of $+16.2$ to $+32.5$ points. On correctness, 19 improved and 8 regressed, $p=0.052$, with an interval of $+0.5$ to
-$+11.2$ points: the lower bound clears zero while the test sits just above the conventional threshold. On
-the speed tiers the counts are small, 9 against 5 and 4 against 2, and the intervals cross zero, so we
-claim a direction there and not a size.
+$+11.2$ points. The lower bound is above zero, but the test does not reach the 0.05 level. On the speed
+tiers the discordant counts are small (9 against 5, and 4 against 2) and the intervals include zero, so we
+make no claim about speed.
 
 \begin{table}[t]
   \centering
@@ -378,18 +368,16 @@ claim a direction there and not a size.
   \label{tab:paired}
 \end{table}
 
-\subsection{Level 2 carries the gain}
-Figure~\ref{fig:bylevel} splits the result by level. Compiled kernels
-rise from 13 to 39 ($+200\%$, $3.00\bx$) and correct kernels from 7 to 18 ($+157\%$, $2.57\bx$), with
-kernels faster than PyTorch going from 3 to 8 ($+167\%$) and those above $1.5\bx$ from none to three.
-Level 1 compiled rises from 32 to 54 ($+69\%$), but Level 1 correct stays flat at 4. The adapter learned to
-build far more often without yet converting that into correctness on the easiest problems. That is the
-clearest remaining gap in the recipe, and we would rather show it than round it away.
+\subsection{Results by level}
+Figure~\ref{fig:bylevel} splits the result by level. On Level 2, compiled kernels go from 13 to 39 and
+correct kernels from 7 to 18; kernels faster than PyTorch go from 3 to 8, and those above $1.5\bx$ from 0
+to 3. On Level 1, compiled kernels go from 32 to 54, but correct kernels stay at 4. On the single-operator
+problems the adapter builds more often but is not more often correct.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{fig_bylevel.pdf}
-  \caption{By level. Level 2 compiled $3.00\bx$ and correct $2.57\bx$; Level 1 correct is flat.}
+  \caption{Results by level, seed 42. Level 1 correct stays at 4.}
   \label{fig:bylevel}
 \end{figure}
 
@@ -399,8 +387,8 @@ problem, temperature $0.2$ and top-$p$ $0.95$. Table~\ref{tab:ce} gives the per-
 check shows how much sampling moves this model: v3 passes 7 to 14 of 24 problems across seeds, while the
 base stays at 11 to 12. It also shows the next thing to fix. v3 more often finishes its reasoning without
 writing code: 11 of 24 problems at seed 44, against 7 for the base. The pooled per-task outcomes over the
-three seeds are 10 improved against 12 regressed. With 24 problems each one counts for 4.2 points, so
-the set can only resolve large effects, and the paper's claim rests on the 197-task benchmark.
+three seeds are 10 improved against 12 regressed. We find no gain on this benchmark. With 24 problems,
+each problem is 4.2 points, so the set can resolve only large effects.
 
 \begin{table}[t]
   \centering
@@ -430,44 +418,17 @@ the set can only resolve large effects, and the paper's claim rests on the 197-t
 \end{figure}
 
 \subsection{General capability}
-Fine-tuning on one narrow task can erode everything else, so we check 120 held-out general items covering
-knowledge, math, instruction following and tool use. v3 keeps 118 of 120, or 98.3\%. Both losses fall in
-instruction following, 23 of 30 down to 21 of 30 (76.7\% to 70.0\%, $-8.7\%$ in relative terms), which is
-$p=0.5$ at that size. Knowledge, math and tool use are unchanged. The adapter caused no measurable loss in
-general ability.
+Fine-tuning on one narrow task can reduce general ability, so we check 120 general items in four
+domains of 30: knowledge, math, instruction following and tool use. The run uses thinking off, seed 42 and
+a 512-token answer limit. The mean score goes from 0.875 to 0.858: 0 items improve, 2 regress and 118 are
+unchanged ($p=0.5$). Both regressions are in instruction following, 23 of 30 to 21 of 30. Knowledge, math
+and tool use do not change. With short answers and 120 items, this check finds only large losses.
 
-\section{What data works}
+\section{Earlier rounds}
 \label{sec:ablation}
 
-Several earlier recipes failed, and each failure changed the pipeline.
-Table~\ref{tab:ablation} gives the qualitative result and Table~\ref{tab:rounds} the record.
-
-\begin{table*}[t]
-  \centering
-  \small
-  \begin{tabular}{p{2.4cm}p{3.7cm}p{1.4cm}p{6.4cm}}
-    \toprule
-    Recipe & Training data & Traces & Outcome \\
-    \midrule
-    Teacher answers only & DeepSeek teacher solutions on the same tasks & No & It did not improve the
-    student, and the round trained on this mixture scored zero correct on our 48-task dev set against 8
-    for the base model. A teacher whose code style differs from the student's teaches style, not the
-    task. \\
-    \addlinespace
-    Answers only & Correct self-samples, final code only & No & It did not work. Without the trace, the
-    model imitates an output it cannot reproduce. \\
-    \addlinespace
-    Repairs only & DeepSeek fixes on tasks where Gemma failed & Partial & Not sufficient on its own. A
-    useful corrective slice at 13 rows, not a recipe. \\
-    \addlinespace
-    \textbf{v3} & Correct self-samples from Gemma 26B, 45 dense Gemma 31B teacher rows and 13 DeepSeek
-    repairs & Yes & It worked: compiled $2.07\bx$ and correct $2.00\bx$ on 197 tasks. \\
-    \bottomrule
-  \end{tabular}
-  \caption{Data ablations. The working recipe keeps each model's own reasoning trace beside its final code
-  and draws most rows from the student's own family.}
-  \label{tab:ablation}
-\end{table*}
+Table~\ref{tab:rounds} lists the rounds we trained. We did not run controlled ablations, so each row
+changes several things at once and the table does not isolate a cause.
 
 \begin{table*}[t]
   \centering
@@ -477,16 +438,15 @@ Table~\ref{tab:ablation} gives the qualitative result and Table~\ref{tab:rounds}
     Round & Data and adapter & Configuration & Outcome \\
     \midrule
     R01 & Teacher explanations and worked solutions, admission-audited across 36 families & Prompt and
-    kernel frozen before training, with the audit re-running the full checks on every row & \textbf{0
-    correct} of 48 on the dev set, against \textbf{8} for base. The mixture was clean and still wrong for
-    the student. \\
+    kernel frozen before training, with the audit re-running the full checks on every row & 0 correct of 48 on the dev set, against 8 for base. \\
     \addlinespace
     v2 & Self-samples oriented toward the final code & Attention only, rank 64, $\alpha=128$, 51 steps,
     554\,s on 2$\bx$H200 & Trained stably, with too little data to generalize; superseded by v3 before a
     fair evaluation. \\
     \addlinespace
     v3 & {\raggedright 254 rows from four sources, with traces kept\par} & Attention and MLP, rank 32, $\alpha=64$, 2 epochs,
-    evaluated at checkpoint 127 & Compiled $2.07\bx$ and correct $2.00\bx$ on 197 tasks. \\
+    evaluated at checkpoint 127 & 10 correct of 48 on the dev set, against 8 for base ($p=0.727$); on 197
+    tasks, compiled 45 to 93 and correct 11 to 22. \\
     \bottomrule
   \end{tabular}
   \caption{Experiment log. Sources: \texttt{competition/artifacts/training/HANDOFF.md},
@@ -495,25 +455,25 @@ Table~\ref{tab:ablation} gives the qualitative result and Table~\ref{tab:rounds}
   \label{tab:rounds}
 \end{table*}
 
-The rule we take from this is narrow. Train on the model's own correct reasoning, not on
-another model's answer, and never on answers with the reasoning stripped out. A stronger teacher helps as
-a minority slice. A repair slice supplements a recipe; it does not replace one.
+R01 trained on teacher-written explanations and solutions; v3 trains mostly on the student's own correct
+samples with their reasoning traces. Our hypothesis is that the student learns more from traces it can
+already produce, but these two rounds differ in data source, size and adapter configuration, so they do
+not test it.
 
 \section{Limitations}
 
-These numbers are useful only with the caveats attached.
 \begin{itemize}
   \item The benchmark uses our prompt, our extractor and one sample per task, so it measures the recipe
         from end to end rather than isolating one component.
   \item The 197-task evaluation is one paired seed (42). We spent our eval budget on breadth, and the
         eval command takes \texttt{--seed}, so the three-seed KB197 rerun is one command per seed; the
         seed sweep we ran is on ComputeEval, reported above.
-  \item Correctness sits at $p=0.052$ with an interval of $+0.5$ to $+11.2$ points: real, and not
-        conventionally significant at $n=197$.
-  \item Level 1 correctness does not move. Level 2 does the work.
-  \item The geometric-mean speedup over the correct kernels falls, from 0.54 to 0.38, because v3 solves
-        harder tasks that are individually slower. The fast-tier counts rise and the geomean ratio does
-        not; both statements are true, and we report both.
+  \item The correctness gain has $p=0.052$ with an interval of $+0.5$ to $+11.2$ points, so it does not
+        reach the 0.05 level at $n=197$.
+  \item Level 1 correctness does not change; the whole net gain is on Level 2.
+  \item The correct-only geometric-mean speedup falls from 0.54 to 0.38.
+  \item Of the 254 training rows, 212 were timed on an L4 or T4, not on the H200 used for evaluation.
+  \item The general check uses short answers (512 tokens, thinking off) and 120 items.
   \item ComputeEval is 24 problems, so one problem counts for 4.2 points. The three seeds show how much
         sampling moves this model: v3 passes 7 to 14 of 24 across seeds, the base 11 to 12, and v3 more
         often finishes without writing code (11 of 24 at seed 44 against 7).
@@ -539,9 +499,18 @@ prompts, baselines or tests, or the 120 sentinel prompts; the audit script and i
 repository.
 
 \section*{Platforms used}
-Training and evaluation ran on NVIDIA H200 and L4 GPUs. Bulk screening ran in Modal L4 sandboxes on
-platform credit. Sampling ran on vLLM and on a hosted inference API. Final grading ran on H200 with the
-verifier in this repository. ComputeEval problems come from NVIDIA's released set.
+\begin{itemize}
+  \item Hugging Face Jobs: all vLLM generation, all H200 verification and the LoRA training (2$\bx$H200).
+        The ledger records 28 jobs and 21{,}509 running seconds of v3 work, 23.04 USD estimated.
+  \item Modal: the L4 grader for one wave; 160 of the 254 training rows were graded there.
+  \item OpenRouter: sampling of the base model (1{,}060 candidates) and of the Gemma 31B teacher (260
+        candidates), 5.81 USD recorded; 134 training rows come from these samples.
+  \item Baseten: DeepSeek-V4.1-Flash repair generations, 114 candidates, 13 training rows; cost not
+        recorded.
+  \item Google Colab: the L4 grading queue for the 45 teacher rows.
+\end{itemize}
+Sources: \texttt{competition/artifacts/jobs.jsonl} and Section 11 of
+\texttt{competition/reports/v3\_vs\_base.md}.
 
 \begin{thebibliography}{16}
 \small
