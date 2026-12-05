@@ -604,7 +604,7 @@ The dropped file records no row removed for `eval_overlap` or for `eval_near_dup
 
 We also checked the splits against each other. The dev split shares 0 task IDs and 0 family IDs with train. The locked_ood split shares 0 task IDs with train and 0 with dev.
 
-This report contains no exact or near-duplicate audit of the training set against KernelBench-Verified, against ComputeEval or against the general sentinels.
+The build's own filters see only the internal splits, so we also audited the finished train set against every eval set, with [audit_overlap.py](competition/rft/audit_overlap.py). It compares the user prompt and the full assistant text of each of the 254 rows with 783 eval documents: the 197 KernelBench-Verified tasks' prompts, references and hidden tests (591), the 24 ComputeEval problems' prompts, baselines and tests (72), and the 120 general sentinel prompts. It finds 0 exact duplicates and 0 pairs at or above 0.4 word 5-gram containment. The largest containment is 0.235, between one user prompt and a KernelBench reference module's skeleton. Source: [overlap_audit.json](competition/artifacts/data/overlap_audit.json).
 
 ## 7 Limitations and threats to validity
 

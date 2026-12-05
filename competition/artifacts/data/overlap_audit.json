@@ -1,0 +1,41 @@
+{
+  "train_rows": 254,
+  "eval_docs": {
+    "kernel_bench": 591,
+    "compute_eval": 72,
+    "sentinels": 120
+  },
+  "n": 5,
+  "threshold": 0.4,
+  "exact_matches": [],
+  "near_pairs": [],
+  "max_containment": {
+    "kernel_bench": {
+      "containment": 0.2349,
+      "pair": [
+        "train-rd_cumprod_dim2_log1p-v1::cuda::7258518096251432293",
+        "user",
+        "level1/50",
+        "reference"
+      ]
+    },
+    "compute_eval": {
+      "containment": 0.2195,
+      "pair": [
+        "train-ly_reshape_odd97_linear-v4::cuda::4820579682673349462-fix",
+        "answer",
+        "CUDA/212",
+        "baseline"
+      ]
+    },
+    "sentinels": {
+      "containment": 0.1077,
+      "pair": [
+        "train-rd_kthvalue_values_norm-v0::cuda::3433160625295993916-fix",
+        "answer",
+        "sentinel_tool_notool_0004",
+        "prompt"
+      ]
+    }
+  }
+}

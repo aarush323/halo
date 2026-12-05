@@ -519,7 +519,11 @@ the repository, so a reader can re-derive any table here without re-sampling a s
 
 No evaluation item appears in training. Selection rejects any row whose family or reference hash matches a
 dev or locked-out task, or whose 5-gram similarity to one reaches 0.8, and the overlap check runs before a
-row can enter the set.
+row can enter the set. After training we audited the finished set against every evaluation set used here:
+the 254 rows share no exact and no near duplicate (word 5-gram containment below 0.4, largest 0.235) with
+the 197 KernelBench-Verified tasks' prompts, references or hidden tests, the 24 ComputeEval problems'
+prompts, baselines or tests, or the 120 sentinel prompts; the audit script and its report are in the
+repository.
 
 \section*{Platforms used}
 Training and evaluation ran on NVIDIA H200 and L4 GPUs. Bulk screening ran in Modal L4 sandboxes on
