@@ -134,7 +134,7 @@ finetune:
     - "Baseten: deepseek-ai/DeepSeek-V4.1-Flash (13 repair rows)"
   eval_command: "python3 competition/pipeline/score_kb197.py --model \"$MODEL\" --seed \"$SEED\" --output \"/tmp/kb197-$SEED\""  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "KernelBench-Verified L1/L2 (197 tasks) vendored at competition/vendor/kernel_bench_verified (facebookresearch/kernel_bench_verified @ 3fdf6fec). The secondary ComputeEval eval downloads nvidia/compute-eval at the pinned revision 60301f090273ee64967105ebb2eb5bad0aed3595 at run time, checks its sha256 and redistributes none of it (NVIDIA Evaluation Dataset License); its 24-problem selection is competition/configs/compute_eval_diagnostic.json"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/PrathameshK_123/status/2129295801080049762"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
