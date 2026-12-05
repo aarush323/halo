@@ -1,0 +1,52 @@
+model_name_or_path: google/gemma-4-26B-A4B-it
+model_revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+attn_implementation: sdpa
+moe_balancing: none
+expert_parallel_size: 1
+fsdp_reshard_after_forward: false
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.05
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+dataset:
+- /outputs/wave3b_rft/train-f132ff448e32/train.jsonl
+conversation_field: messages
+tools_field: tools
+chat_template: /outputs/wave3b_rft/train-f132ff448e32/template.jinja
+force_chat_template: true
+train_on_completions_only: true
+assistant_message_template: '<|turn>model
+
+  '
+pad_token: <pad>
+max_length: 20480
+packing: false
+pad_to_multiple_of: null
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 1
+max_steps: 51
+learning_rate: 3.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+weight_decay: 0.01
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+dataloader_num_workers: 0
+seed: 42
+output_dir: /outputs/wave3b_rft/train-f132ff448e32/adapter
+overwrite_output_dir: false
+save_strategy: steps
+save_steps: 51
+save_total_limit: 1
+save_only_model: true
+eval_strategy: 'no'
+logging_steps: 1
+logging_first_step: true
+report_to: none
+remove_unused_columns: false

@@ -1,0 +1,922 @@
+{
+  "artifact": "wave3b-recovery-paired-eval-plan-v1",
+  "created_at": "2026-12-04T18:34:45+00:00",
+  "commit": "13ad6d458f820ceba7e0a1a8b7d1dbd2ad0493d0",
+  "arm": "recovery",
+  "run_digest": "601dade4",
+  "batches": [
+    1
+  ],
+  "selected_tasks": [
+    "dev-dmb_two_branch_dw_sum-v0",
+    "dev-drd_cumsum_scale_bias-v0",
+    "dev-dge_einsum_three_operand-v0",
+    "dev-dly_roll_gelu_bias-v0",
+    "dev-dmb_conv_bn_silu_cat_res-v0"
+  ],
+  "inventory": {
+    "task_count": 48,
+    "batch_count": 10,
+    "batch_sizes": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      3
+    ],
+    "dev_graph_sha256": "bf6d6a5ffccc6e9adf450b0d4b9bfcd817fd6ba4de9c07749313a0bd6039a4d3",
+    "batches": [
+      {
+        "batch": 1,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_01.jsonl",
+        "sha256": "cbde3e96200b1d4e24515f422565f3deb45b84f3e8b9163b420f2a2f1bbb1a96",
+        "tasks": [
+          "dev-dmb_two_branch_dw_sum-v0",
+          "dev-drd_cumsum_scale_bias-v0",
+          "dev-dge_einsum_three_operand-v0",
+          "dev-dly_roll_gelu_bias-v0",
+          "dev-dmb_conv_bn_silu_cat_res-v0"
+        ]
+      },
+      {
+        "batch": 2,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_02.jsonl",
+        "sha256": "27efbb6d3a2c6fe2b72b0dc5e3aabafb8f4b599e9419366419d95d7e0fd586d7",
+        "tasks": [
+          "dev-drd_std_gain_bias-v0",
+          "dev-dge_einsum_odd_cumsum-v0",
+          "dev-dly_split_three_uneven-v0",
+          "dev-dmb_conv_mish_gn_res-v0",
+          "dev-drd_sum_over_amax_softmax-v0"
+        ]
+      },
+      {
+        "batch": 3,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_03.jsonl",
+        "sha256": "62e843ea1f5fa6333cf7bc6dde8fdfec94c9be626d83fd729137801bbf50cddb",
+        "tasks": [
+          "dev-dge_conv1x1_gelu_groupnorm-v0",
+          "dev-dly_pad_odd_add_bias-v0",
+          "dev-dmb_dwconv_ln_tanh_pw-v0",
+          "dev-drd_softmax_rowsum_sub-v0",
+          "dev-dge_matmul_odd_layernorm-v0"
+        ]
+      },
+      {
+        "batch": 4,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_04.jsonl",
+        "sha256": "f6adccd5f458fad7ab1c117cfbd9d108d2d9bc7faa0dbb5c9fc07bd1cb771705",
+        "tasks": [
+          "dev-dly_narrow_chunk_cumsum-v0",
+          "dev-dmb_bn_conv_leaky_hardswish-v0",
+          "dev-drd_mean_shift_l2_norm-v0",
+          "dev-dge_grouped_split_matmul-v0",
+          "dev-dly_unfold_project_odd-v0"
+        ]
+      },
+      {
+        "batch": 5,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_05.jsonl",
+        "sha256": "725a0603b17e212225f98254d6cd454029d514cc41830cdcc7c99925a3653b67",
+        "tasks": [
+          "dev-dmb_stride2_bn_gelu_pool-v0",
+          "dev-drd_var_pow_over_mean-v0",
+          "dev-dge_tall_skinny_tanh_scale-v0",
+          "dev-dly_reshape_97_norm_cumsum-v0",
+          "dev-dmb_upconv_dw_silu_pw-v0"
+        ]
+      },
+      {
+        "batch": 6,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_06.jsonl",
+        "sha256": "c5067a4ce2a1f0727c49ee81a2c08e56071811a477fb97a227b57ab951ab0db1",
+        "tasks": [
+          "dev-drd_logcumsumexp_clamp_std-v0",
+          "dev-dge_chain_mish_gate-v0",
+          "dev-dly_flatten_1003_softmax-v0",
+          "dev-dmb_gelu_conv1x1_bias_res-v0",
+          "dev-drd_topk_weighted_sum-v0"
+        ]
+      },
+      {
+        "batch": 7,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_07.jsonl",
+        "sha256": "aabd3a00b8d867f2f4cca81936606ba94e1d70cf5c9b1251b12a456c7cac3a06",
+        "tasks": [
+          "dev-dge_bmm_odd_center-v0",
+          "dev-dly_pixel_shuffle_dw-v0",
+          "dev-dmb_rmsnorm_swiglu_res-v0",
+          "dev-drd_max_then_layernorm-v0",
+          "dev-dge_attention_scores_sigmoid-v0"
+        ]
+      },
+      {
+        "batch": 8,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_08.jsonl",
+        "sha256": "ab1c1a0ca6f3b5458615e884441b16f07e26737f351788d78db9b5a769153cf7",
+        "tasks": [
+          "dev-dly_project_odd_then_residual-v0",
+          "dev-dmb_ln_gelu_bias_mul_res-v0",
+          "dev-drd_softmax_dim1_gate-v0",
+          "dev-dge_addmm_tall_tanh_center-v0",
+          "dev-dly_permute_1003_sort-v0"
+        ]
+      },
+      {
+        "batch": 9,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_09.jsonl",
+        "sha256": "7a9e8c026e1e5acb9eb6ddf361e9393f51e2663e033b41ca503da7129e47bfd1",
+        "tasks": [
+          "dev-dmb_conv_leaky_pool_gn_silu-v0",
+          "dev-drd_cumsum_softmax_axis-v0",
+          "dev-dge_linear_odd_norm_gelu-v0",
+          "dev-dly_repeat3_conv_bias-v0",
+          "dev-dmb_norm_tanh_gate_sigmoid-v0"
+        ]
+      },
+      {
+        "batch": 10,
+        "path": "runs/wave3b/recovery_pilot/paired_eval/dev_batch_10.jsonl",
+        "sha256": "0d10de010b8de83b0d826885451796f55748de652936b5c28b78cad488d8ba92",
+        "tasks": [
+          "dev-drd_logsumexp_neg_exp-v0",
+          "dev-dge_matmul_gelu_colsum-v0",
+          "dev-dly_heads_gate_softmax-v0"
+        ]
+      }
+    ],
+    "tasks": {
+      "dev-dmb_two_branch_dw_sum-v0": {
+        "batch": 1,
+        "prompt_sha256": "31fd71ee6c855932980a2d3ba271b34cd9d5b593822de6ef0c53d0b93341a97d",
+        "reference_sha256": "56a25530bf60563e481faa6d4b391c5c22b0f722c9c08882f49298270b075c18",
+        "sampling_seed": 767175438814515380,
+        "graph_family_id": "dmb_two_branch_dw_sum",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_cumsum_scale_bias-v0": {
+        "batch": 1,
+        "prompt_sha256": "e5bf7df0b16b344450005c259f8da499b526f9a8fe1dc559de4eb2b620023a41",
+        "reference_sha256": "eacc6900aa2de8478d7aa795e09b998695e09851d1e6389789ebb8daba3d6514",
+        "sampling_seed": 4963221283535751455,
+        "graph_family_id": "drd_cumsum_scale_bias",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_einsum_three_operand-v0": {
+        "batch": 1,
+        "prompt_sha256": "d779f11590fee3dfedeedc9b08a2e81fef19a7a81f7ca26e2afd1d80741510dc",
+        "reference_sha256": "c72050134b55881410756ec677716e033684c7ba0ab657c79f0ae4bf6c6af4e2",
+        "sampling_seed": 4533077509881074843,
+        "graph_family_id": "dge_einsum_three_operand",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_roll_gelu_bias-v0": {
+        "batch": 1,
+        "prompt_sha256": "1648c3bf4f769e361ec9018f003b4980d65972a295154508f064c19b81b1335a",
+        "reference_sha256": "3eb24550deebbca462a631761554cc2e0030efaf9cf42f71d4424b26b4f7c34e",
+        "sampling_seed": 7437394940403979645,
+        "graph_family_id": "dly_roll_gelu_bias",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_conv_bn_silu_cat_res-v0": {
+        "batch": 1,
+        "prompt_sha256": "5c8ad42992a4ee7e7cb35a502d7e885e4feeec87cd0ab01ae4fbb4e1c15e9c84",
+        "reference_sha256": "61b4f99c44ddeb5c7c83c29b02507375e44b339da04a0ef42e6756357c8b600a",
+        "sampling_seed": 2036367494944596440,
+        "graph_family_id": "dmb_conv_bn_silu_cat_res",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_std_gain_bias-v0": {
+        "batch": 2,
+        "prompt_sha256": "3d25b8546681753f6a641a14a70869a3521133fa9152d4767c9dc9f9c0077f2b",
+        "reference_sha256": "4c4d2d640e360ccec2fb7038da2d45c737aab86fffcb99c07ef0251b7c099773",
+        "sampling_seed": 5009867199599226911,
+        "graph_family_id": "drd_std_gain_bias",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_einsum_odd_cumsum-v0": {
+        "batch": 2,
+        "prompt_sha256": "5daf5967c9d1b98485bc2c5bece323747e19154ed01ea04792691cb5ac5763fb",
+        "reference_sha256": "81f3d8084c3366a955df2f4f086e0c300234f4ba5af01223ac48b773b9859f18",
+        "sampling_seed": 2556948825955701241,
+        "graph_family_id": "dge_einsum_odd_cumsum",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_split_three_uneven-v0": {
+        "batch": 2,
+        "prompt_sha256": "014668fb3734a2385ccdf8b37b8f0397876e4d69ff060eb541e0d5e83de2c2ca",
+        "reference_sha256": "89d491afbbbbd9ba076dd8fcee7504268358aacd3660c1f6acee4779b129b19c",
+        "sampling_seed": 6668127934546804557,
+        "graph_family_id": "dly_split_three_uneven",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_conv_mish_gn_res-v0": {
+        "batch": 2,
+        "prompt_sha256": "e2ded17d4d97f8a7d19b5e16009c827eab269d33ebbf5fcb79d4a239ef039a7c",
+        "reference_sha256": "0c5003048a64f33789e7a5b2c388850c6e9587553634cb6999523a57af17a6e1",
+        "sampling_seed": 4905700391890245338,
+        "graph_family_id": "dmb_conv_mish_gn_res",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_sum_over_amax_softmax-v0": {
+        "batch": 2,
+        "prompt_sha256": "969cd9fa869c1ebc668faabe6012c2b23fce8d18def851aa9ce9879181946e70",
+        "reference_sha256": "f348523445c76985f67824baeadaa060e1aa0c2abcce138026ed68aa1bed078f",
+        "sampling_seed": 2764847644598715249,
+        "graph_family_id": "drd_sum_over_amax_softmax",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_conv1x1_gelu_groupnorm-v0": {
+        "batch": 3,
+        "prompt_sha256": "3314070a0f9177a7a8ef2236185c3b9fb9fdf0dadac2819dd9a5cb088d9f3e58",
+        "reference_sha256": "49752fc7940f442734e839df232c47901137f8e5575475d4446d3f43c295f063",
+        "sampling_seed": 4363378575018756744,
+        "graph_family_id": "dge_conv1x1_gelu_groupnorm",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_pad_odd_add_bias-v0": {
+        "batch": 3,
+        "prompt_sha256": "a8514fe2b8547eccf0f95ed4a3af969a2b25219d96bb9c77586adedbedcdd876",
+        "reference_sha256": "90b7de0b4e8c77900a293f3aadc386e776880bf829be09ed41c3231bafe0b076",
+        "sampling_seed": 5568674392587719502,
+        "graph_family_id": "dly_pad_odd_add_bias",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_dwconv_ln_tanh_pw-v0": {
+        "batch": 3,
+        "prompt_sha256": "a471e46476a950595d3353d607de548331706cd4d758f5652d5da34bef5e0f60",
+        "reference_sha256": "d3bcae378d7e6dcff759cb6ed3c208c951935d3f558d84b07e09c7d93aa00a20",
+        "sampling_seed": 4377209924302878119,
+        "graph_family_id": "dmb_dwconv_ln_tanh_pw",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_softmax_rowsum_sub-v0": {
+        "batch": 3,
+        "prompt_sha256": "1a008dac01585934848549f3d55dec1b3d5360193ac4badf2d39866911337fe3",
+        "reference_sha256": "dafbb570a9d401ff582f7d92f6d6cb7a5b20fa96fcd949f9aa18e16613829363",
+        "sampling_seed": 8826467952737669346,
+        "graph_family_id": "drd_softmax_rowsum_sub",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_matmul_odd_layernorm-v0": {
+        "batch": 3,
+        "prompt_sha256": "ed37634d7ed9f2eea1b89164fde8091f043c8c5288a593e123a610df958b97ea",
+        "reference_sha256": "715145a123193f19e800235b9d0af310c99255b496239f7f36b48c6827bad9d4",
+        "sampling_seed": 35860673640992955,
+        "graph_family_id": "dge_matmul_odd_layernorm",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_narrow_chunk_cumsum-v0": {
+        "batch": 4,
+        "prompt_sha256": "a1b5506712db74a9fca582fd80689ffae55048095db36a911ad641e11e192949",
+        "reference_sha256": "b73d7fec478a9cf33681c658410c130d71a8663c267009cafe8a1e36a78ec8f0",
+        "sampling_seed": 2777494723046950456,
+        "graph_family_id": "dly_narrow_chunk_cumsum",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_bn_conv_leaky_hardswish-v0": {
+        "batch": 4,
+        "prompt_sha256": "cbbabb0d0a5bebf3f5be66fc35d42a58b51fea65727c2d48ad610e157ff2644e",
+        "reference_sha256": "6d8df5942619a6977e77315e7c1872e263356c9c4439fc69943d60c56b4b1b2b",
+        "sampling_seed": 6136079470019182467,
+        "graph_family_id": "dmb_bn_conv_leaky_hardswish",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_mean_shift_l2_norm-v0": {
+        "batch": 4,
+        "prompt_sha256": "18e8254f61422804f94b18548822cf3bcc6a1fbb22f2e97814e2811fd036288b",
+        "reference_sha256": "5d58f5ec7a9722998e64b0bd55ad03cfc81f00071d2a3f25d90228da57e9dfa2",
+        "sampling_seed": 1279677310813714618,
+        "graph_family_id": "drd_mean_shift_l2_norm",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_grouped_split_matmul-v0": {
+        "batch": 4,
+        "prompt_sha256": "1bddcbeda357acda5021050a77befc27c34502274fa0cc2efed233de0e7d7055",
+        "reference_sha256": "489814611da7037a043b416f41f31ee8cd539cf35cc6e6dc2bf0f4c7842b21af",
+        "sampling_seed": 1897499560439706863,
+        "graph_family_id": "dge_grouped_split_matmul",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_unfold_project_odd-v0": {
+        "batch": 4,
+        "prompt_sha256": "a960c0c2af3869bf9a9dcff36182bace4e49759186999d2d68682e8de0b0c549",
+        "reference_sha256": "aabe31cb738877e8d03aa7fd217e8f42931e7135a181fdac2751bdca2dbdfd79",
+        "sampling_seed": 1002727150768414065,
+        "graph_family_id": "dly_unfold_project_odd",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_stride2_bn_gelu_pool-v0": {
+        "batch": 5,
+        "prompt_sha256": "8560d463aba9764e4d0c02880801cf9685adfdbfb562de7334a756be1f76569d",
+        "reference_sha256": "eaf52e984361fb06cb786d3cf75d1059b996d7609b32e1868ae9b38466abfb2e",
+        "sampling_seed": 6053830860496558121,
+        "graph_family_id": "dmb_stride2_bn_gelu_pool",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_var_pow_over_mean-v0": {
+        "batch": 5,
+        "prompt_sha256": "9729e1ebd313e54f9f945de07a40c0a61029b28f6c7629de4cbbd6418487b42c",
+        "reference_sha256": "f0d2720282025a67bc8f6ad4683bbe48e03aa1f188c2d7bdf70b5bc4595e8ecf",
+        "sampling_seed": 3881196822890261052,
+        "graph_family_id": "drd_var_pow_over_mean",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_tall_skinny_tanh_scale-v0": {
+        "batch": 5,
+        "prompt_sha256": "a6b1422f1fd1468f4a02f54c62aa779016e120b2c39f284953c390e65eef3937",
+        "reference_sha256": "8b399693bdaeaf5b1a36350fca366a4c8fc3af1627a3473f1871f7f7cb82dac7",
+        "sampling_seed": 5192323345273001694,
+        "graph_family_id": "dge_tall_skinny_tanh_scale",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_reshape_97_norm_cumsum-v0": {
+        "batch": 5,
+        "prompt_sha256": "55a6de26cd36c817f40c99403affe95890040735e183385e28df3bc4111b7b1c",
+        "reference_sha256": "c8ba92fd31d195aed01b3debeb7b1ce267c752ff4437a55cb03e19376a23eba8",
+        "sampling_seed": 5780309301848003444,
+        "graph_family_id": "dly_reshape_97_norm_cumsum",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_upconv_dw_silu_pw-v0": {
+        "batch": 5,
+        "prompt_sha256": "97992bc822c7b7416e0c843bacef5bfb6df3cb7df800fcdafd755ae57bb365f2",
+        "reference_sha256": "f53f6e5529ca21b04a1280f836e329bdc54bef0e8c9dc304bffdc871209f9a9e",
+        "sampling_seed": 6093289766779297382,
+        "graph_family_id": "dmb_upconv_dw_silu_pw",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_logcumsumexp_clamp_std-v0": {
+        "batch": 6,
+        "prompt_sha256": "eb686762beba3ae671dd7de575e98e0bc94d9294a4c58fab8d3537b024f3e58e",
+        "reference_sha256": "f3bd1ce2eb8342b46b230e6d191a9e439870f8d7f135056c394ab50a0b431647",
+        "sampling_seed": 2063667320665758198,
+        "graph_family_id": "drd_logcumsumexp_clamp_std",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_chain_mish_gate-v0": {
+        "batch": 6,
+        "prompt_sha256": "de6239e14bdc066044ebac2eb9ba5a75bdad8fdba3fcbc20fa9e1d806fedf9a7",
+        "reference_sha256": "51ac5ded8935ba883b89fa4748e38519bede1fb01d7a8fca212e611562f5f9ff",
+        "sampling_seed": 7325899090579379629,
+        "graph_family_id": "dge_chain_mish_gate",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_flatten_1003_softmax-v0": {
+        "batch": 6,
+        "prompt_sha256": "3c96bfafa413b06bd60d217536e7189cdf8676e8d25bc1b948cf975fd6e7cc8c",
+        "reference_sha256": "f4fe64668e9e0eaefa2f59f5083e029d56a7e61a33c1a0301ca3f6eb1213c9f3",
+        "sampling_seed": 8794885251732378931,
+        "graph_family_id": "dly_flatten_1003_softmax",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_gelu_conv1x1_bias_res-v0": {
+        "batch": 6,
+        "prompt_sha256": "f83da0f4341f589dc93ff12bbca86e32c07377308d4d024ba9ecbf5da8f34155",
+        "reference_sha256": "78f35f6494c45a59892a0b77369c4a4e9cef6d243165ca9b9d9f59b22b186edd",
+        "sampling_seed": 1235895166360179459,
+        "graph_family_id": "dmb_gelu_conv1x1_bias_res",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_topk_weighted_sum-v0": {
+        "batch": 6,
+        "prompt_sha256": "83c43a90a5916382500a32895d3de752e1ed38d328bb247cbcab33e4e9936459",
+        "reference_sha256": "e4a0d7eefa483adacc5c182d025f5625f6a3f37711def3bdbba05514267c863e",
+        "sampling_seed": 4591193074138997311,
+        "graph_family_id": "drd_topk_weighted_sum",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_bmm_odd_center-v0": {
+        "batch": 7,
+        "prompt_sha256": "8edde9c9106f13fad7b785670f2bfd5748b296c69e801800f4a36ddac361b64b",
+        "reference_sha256": "ce24a50fec5331b2f17bdc74b80fb75a6b26402de153742ef31e1d5c9797dc5b",
+        "sampling_seed": 3828930523852395977,
+        "graph_family_id": "dge_bmm_odd_center",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_pixel_shuffle_dw-v0": {
+        "batch": 7,
+        "prompt_sha256": "79869798717d3ba93971a2bb6c41e19dc7b5e8beb8ed722d361c940aefdad509",
+        "reference_sha256": "073fdce2432874bf58d37679548d42907aa10765b3ec5b9bde37cbf00c21419c",
+        "sampling_seed": 5968911942560128554,
+        "graph_family_id": "dly_pixel_shuffle_dw",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_rmsnorm_swiglu_res-v0": {
+        "batch": 7,
+        "prompt_sha256": "d446435236ccdb4279cb9c190e994e685801d2cbd945b4762fb1ac5308f6ae9c",
+        "reference_sha256": "be16d6f4b4018fb23b3d7164d9e28cfb50e896b7ba082428bc96217640a7682e",
+        "sampling_seed": 2409626870376699681,
+        "graph_family_id": "dmb_rmsnorm_swiglu_res",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_max_then_layernorm-v0": {
+        "batch": 7,
+        "prompt_sha256": "4752ff90a2eb02771635d5865529e08320862839b22fcc5bbefb2b0537d79ffb",
+        "reference_sha256": "10f1820d532b022b668ea43cad25901170989a56f471993169cb898f1911bc85",
+        "sampling_seed": 8554404342750149494,
+        "graph_family_id": "drd_max_then_layernorm",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_attention_scores_sigmoid-v0": {
+        "batch": 7,
+        "prompt_sha256": "1c87e843fe45ddc5443d1a3c97b1132461e9809c98fc3bbe3719c05f5c6b4cee",
+        "reference_sha256": "09cfcba76fe730a3760160ac4e38e6d4e42d0414d0b08524ea9f0f26e181d241",
+        "sampling_seed": 6265100671152376885,
+        "graph_family_id": "dge_attention_scores_sigmoid",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_project_odd_then_residual-v0": {
+        "batch": 8,
+        "prompt_sha256": "c7f3e799e9a91230a72cfed25ebe95b4a2d1ff33a0ecb22cb0d3aada1bce2bc1",
+        "reference_sha256": "748e749f69fd815487500ee1125cb215335a727a8242294c70b7683544294ee1",
+        "sampling_seed": 7557923377065154513,
+        "graph_family_id": "dly_project_odd_then_residual",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_ln_gelu_bias_mul_res-v0": {
+        "batch": 8,
+        "prompt_sha256": "3564c8899160b0f1165256b78102b9947d4b2d96c634970d4fe097a3d5dc3e20",
+        "reference_sha256": "fa251d3b02def7a7612a52b1cdab321598d6175f8f1f088b0e8191e665378e8a",
+        "sampling_seed": 3403800710184391274,
+        "graph_family_id": "dmb_ln_gelu_bias_mul_res",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_softmax_dim1_gate-v0": {
+        "batch": 8,
+        "prompt_sha256": "8a28daadb89a192fbe29fe7db8104fd83283bd6c91b397eaf856551ccb364fd2",
+        "reference_sha256": "1de26b8c7aebc45977e72d03e466dc3df1cf228c89754943c52b807687ba164b",
+        "sampling_seed": 2338630425645725701,
+        "graph_family_id": "drd_softmax_dim1_gate",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_addmm_tall_tanh_center-v0": {
+        "batch": 8,
+        "prompt_sha256": "e57ac69474cbd51e42b2700a1fcbb8fb275eed3df7ce12b82f3a9b274dbb2413",
+        "reference_sha256": "5cf067ec67434136409fa1dc0e49d64646f5f89b3c217ccdcfea30bcdd045962",
+        "sampling_seed": 6422772521888606673,
+        "graph_family_id": "dge_addmm_tall_tanh_center",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_permute_1003_sort-v0": {
+        "batch": 8,
+        "prompt_sha256": "5a59aee681500d30c07d3f8d4c55ef52f0c258774de3ded644774a3775ec76f6",
+        "reference_sha256": "f8c7a23bbde8af4c6d5ed20f5427f94f46ebc23f6f06ab9008fce1ee4fff460f",
+        "sampling_seed": 8000137421937133917,
+        "graph_family_id": "dly_permute_1003_sort",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_conv_leaky_pool_gn_silu-v0": {
+        "batch": 9,
+        "prompt_sha256": "f50a765064477e3303d21003e922bdd1b71e8d35d9a1c8324ea5de17f58cfca3",
+        "reference_sha256": "871def018f5951442b4341f299ee351698f2f287d42a0063fe9b8ad9974cd14f",
+        "sampling_seed": 5139118711669288173,
+        "graph_family_id": "dmb_conv_leaky_pool_gn_silu",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_cumsum_softmax_axis-v0": {
+        "batch": 9,
+        "prompt_sha256": "53c8243d3d231bd2cb0da3a54ee4ab9ec47e3075977372fdc7a57fa71b7d382b",
+        "reference_sha256": "9c41757990668d52fde06b2c073f58c637f9e99c3a2888dab73b1602697614ac",
+        "sampling_seed": 647175899645836739,
+        "graph_family_id": "drd_cumsum_softmax_axis",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_linear_odd_norm_gelu-v0": {
+        "batch": 9,
+        "prompt_sha256": "8d0bad0eadccd913054ee6a06d8363bfdc0baf2dd2424f5b7c01cc71991bf324",
+        "reference_sha256": "8b5e8b7a48e3a9074695783ccb69291326c57691f68b7c3bc59392c7815efeb9",
+        "sampling_seed": 3764149679793073297,
+        "graph_family_id": "dge_linear_odd_norm_gelu",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_repeat3_conv_bias-v0": {
+        "batch": 9,
+        "prompt_sha256": "10d23753ce4b8aa183c3155737cefa14741416c2d56c5fe1028f1924bcf65296",
+        "reference_sha256": "13297af87908b26716e276125dda1e4bd626f215ce0c6b8d338bf12ea4ab333b",
+        "sampling_seed": 9018515776990281836,
+        "graph_family_id": "dly_repeat3_conv_bias",
+        "bottleneck_class": "layout_odd_tail"
+      },
+      "dev-dmb_norm_tanh_gate_sigmoid-v0": {
+        "batch": 9,
+        "prompt_sha256": "a4a9b2918c20cb0c9f37b38849bd65101755ccd497469e3ac261ffa8950b5f04",
+        "reference_sha256": "6839fb44a6afc5d810022dd7a9fd208213fb16ec856e9fa394e7824cf06f8721",
+        "sampling_seed": 3087581627376149117,
+        "graph_family_id": "dmb_norm_tanh_gate_sigmoid",
+        "bottleneck_class": "memory_bound"
+      },
+      "dev-drd_logsumexp_neg_exp-v0": {
+        "batch": 10,
+        "prompt_sha256": "4c88c7ae95b9e6848c9f47dae7b71f3ac371318f07fe85c67e54ee0faada4b29",
+        "reference_sha256": "58713152c6619632e81600e2bfe5241fb3f390546fb4badd2f7e61bee918e53b",
+        "sampling_seed": 8958528346385170233,
+        "graph_family_id": "drd_logsumexp_neg_exp",
+        "bottleneck_class": "reduction_scan"
+      },
+      "dev-dge_matmul_gelu_colsum-v0": {
+        "batch": 10,
+        "prompt_sha256": "e807cec19248ba9473858f21d1799685053b3e9c49fd600f7a883fea730b75e9",
+        "reference_sha256": "7c429637fa5e003aa460f22fc9afbb21db3b97ea5dc11828fa24c8357a3d2516",
+        "sampling_seed": 2890842577077404457,
+        "graph_family_id": "dge_matmul_gelu_colsum",
+        "bottleneck_class": "compute_gemm"
+      },
+      "dev-dly_heads_gate_softmax-v0": {
+        "batch": 10,
+        "prompt_sha256": "90f8758752aec3ddc9cd5fa3f096c816badab0ba7adbeb10a68eb74d4383a397",
+        "reference_sha256": "df7d3513b48ddb6d4eaadb5893f4973502eed462afe7e40c5520ff03da817aef",
+        "sampling_seed": 1945718258212953904,
+        "graph_family_id": "dly_heads_gate_softmax",
+        "bottleneck_class": "layout_odd_tail"
+      }
+    },
+    "baseline": {
+      "path": "/Volumes/SSD/Projects/Hackathons/white-circle-halo/halo-private/runs/wave3b/dev48-vllm-r01-01/eval_kernels_base.json",
+      "checked": true,
+      "tasks": 48,
+      "mismatches": []
+    }
+  },
+  "settings": {
+    "model": "google/gemma-4-26B-A4B-it",
+    "seed": 42,
+    "dialect": "cuda",
+    "enable_thinking": true,
+    "max_new_tokens": 16384,
+    "max_model_len": 24576,
+    "mode": "final_4dist",
+    "timing_mode": "hardened",
+    "compile_timeout": 45,
+    "execution_timeout": 15,
+    "arch": "9.0",
+    "precompile_workers": 8,
+    "precompile_batch_size": 32,
+    "samples": 1,
+    "turns": 1,
+    "engine": "vllm",
+    "arm": "recovery",
+    "adapter_bucket_path": "wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68",
+    "base_revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+    "template_sha256": "f798c1d688e85e062db91c7111f19c0e0eaeff57d2310a4da7f0d5b64ef5a798",
+    "vllm_image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+    "verify_image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+  },
+  "images": {
+    "generate": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+    "verify": "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+  },
+  "bucket": {
+    "id": "prathameshk421/halo-runs",
+    "prefix": "wave3b_recovery_pilot/paired_eval",
+    "mount": "/outputs",
+    "repo_mount": {
+      "spec": ".:/workspace/repo_src:ro",
+      "dst": "/workspace/repo_src"
+    }
+  },
+  "adapter": {
+    "bucket_path": "wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68",
+    "container_path": "/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68",
+    "hub_repo": null
+  },
+  "jobs": [
+    {
+      "batch": 1,
+      "generate": {
+        "name": "w3b-recovery-generate-b01-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch01.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b01-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch01/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch01.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch01/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 2,
+      "generate": {
+        "name": "w3b-recovery-generate-b02-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch02.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b02-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch02/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch02.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch02/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 3,
+      "generate": {
+        "name": "w3b-recovery-generate-b03-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch03.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b03-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch03/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch03.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch03/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 4,
+      "generate": {
+        "name": "w3b-recovery-generate-b04-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch04.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b04-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch04/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch04.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch04/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 5,
+      "generate": {
+        "name": "w3b-recovery-generate-b05-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch05.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b05-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch05/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch05.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch05/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 6,
+      "generate": {
+        "name": "w3b-recovery-generate-b06-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch06.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b06-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch06/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch06.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch06/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 7,
+      "generate": {
+        "name": "w3b-recovery-generate-b07-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch07.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b07-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch07/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch07.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch07/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 8,
+      "generate": {
+        "name": "w3b-recovery-generate-b08-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch08.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b08-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch08/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch08.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch08/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 9,
+      "generate": {
+        "name": "w3b-recovery-generate-b09-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch09.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b09-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch09/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch09.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch09/verify_recovery.601dade4.json"
+      }
+    },
+    {
+      "batch": 10,
+      "generate": {
+        "name": "w3b-recovery-generate-b10-601dade4",
+        "flavor": "h200",
+        "timeout": "15m",
+        "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\nexport PYTHONPATH=/workspace/repo_src\ndf -h\nread -r free root < <(df -P -B1G / /tmp /scratch /data 2>/dev/null | awk 'NR>1{print $4, $6}' | sort -rn | head -n 1)\nif [ \"$free\" -lt 120 ]; then echo \"largest local disk $root has ${free}G free, under 120G for the Hub cache\" >&2; exit 1; fi\nexport HF_HOME=\"${root%/}/halo-hf\"\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10\"\ntest -f \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68/adapter_config.json\"\ntest -n \"$(ls \"/outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68\"/adapter_model*.safetensors 2>/dev/null | head -n 1)\"\npython3 - <<'PY'\nfrom pathlib import Path\nfrom huggingface_hub import snapshot_download\nbase = Path(snapshot_download('google/gemma-4-26B-A4B-it'))\nif base.name != '4d7ae4984b7db7de8f8457170b3f1a419ee76d52':\n    raise SystemExit(f'Unexpected Gemma base revision: {base.name}')\nprint(f'Verified Gemma base revision: {base.name}')\nPY\nexport HF_HUB_OFFLINE=1\ntimeout --signal=TERM --kill-after=60s 780 \\\n  python3 competition/eval_vllm_generate.py --mode kernels --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --problems /outputs/wave3b_recovery_pilot/paired_eval/inputs/batch10.jsonl --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl --seed 42 --dialect cuda --enable-thinking-list true --max-new-tokens 16384 --max-model-len 24576 --template jinja-templates/gemma4/gemma4-reasoning-effort.jinja\nsha256sum /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl > /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl.sha256",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "verify": {
+        "name": "w3b-recovery-verify-b10-601dade4",
+        "flavor": "h200",
+        "timeout": "10m",
+        "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+        "cmd": "set -euo pipefail\nexport PYTHONPATH=/workspace/repo_src\nmkdir -p \"/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10\"\ntimeout --signal=TERM --kill-after=60s 480 \\\n  python3 competition/eval_kernels.py --verify-candidates /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl --model /outputs/wave3b_recovery_pilot/train-eb32878c9826bebb/adapter/checkpoint-68 --output /outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/verify_recovery.601dade4.json --seed 42 --dialect cuda --enable-thinking true --mode final_4dist --timing-mode hardened --max-new-tokens 16384 --compile-timeout 45 --execution-timeout 15 --arch 9.0 --precompile-workers 8 --precompile-batch-size 32 --resume",
+        "mount_local": ".:/workspace/repo_src:ro",
+        "dry_run": false,
+        "failover": false
+      },
+      "remote": {
+        "candidates": "wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl",
+        "report": "wave3b_recovery_pilot/paired_eval/outputs/batch10/verify_recovery.601dade4.json"
+      },
+      "container": {
+        "problems": "/outputs/wave3b_recovery_pilot/paired_eval/inputs/batch10.jsonl",
+        "candidates": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/candidates_recovery.601dade4.jsonl",
+        "report": "/outputs/wave3b_recovery_pilot/paired_eval/outputs/batch10/verify_recovery.601dade4.json"
+      }
+    }
+  ],
+  "budget": {
+    "flavor": "h200",
+    "generation_timeout": "15m",
+    "verification_timeout": "10m",
+    "generation_planned_usd": 1.25,
+    "verification_planned_usd": 0.8333,
+    "generation_cap_usd": 15.0,
+    "verification_cap_usd": 10.0,
+    "run_cap_usd": 25.0,
+    "reserve_floor_usd": 110.0,
+    "budget_total_usd": 300.0
+  }
+}

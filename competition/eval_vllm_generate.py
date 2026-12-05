@@ -42,6 +42,7 @@ if __package__:
         load_problems,
         task_seeds,
     )
+    from .prompts.kernelbench_prompt import build_kernelbench_messages, extract_first_code
 else:
     from eval_general import (
         _load_sentinels,
@@ -63,6 +64,7 @@ else:
         load_problems,
         task_seeds,
     )
+    from prompts.kernelbench_prompt import build_kernelbench_messages, extract_first_code
 
 MERGE_MARKER = "merge_manifest.json"
 ADAPTER_PATTERN = "adapter_model*.safetensors"
@@ -288,10 +290,26 @@ def encode_prompt(tokenizer, rendered):
     return list(tokenizer(rendered, add_special_tokens=False)["input_ids"])
 
 
-def kernel_prompt_token_ids(tokenizer, task, *, dialect, enable_thinking):
-    """Render one kernel prompt through ``eval_kernels._prompt`` and encode it, so Step B renders the same text."""
+def kernel_messages(task, *, dialect, prompt_style):
+    """The chat one kernel task sends: Halo's prompt, or the KernelBench-Verified harness's own."""
+    if prompt_style == "kernelbench":
+        return build_kernelbench_messages(task["reference_code"], task["task_id"])
+    return [{"role": "user", "content": _prompt(task, dialect)}]
+
+
+def extract_kernelbench(raw):
+    """Read a completion as the upstream harness does: the visible answer's first fenced block."""
+    text = raw.rsplit("<channel|>", 1)[-1]
+    if "<|channel>thought" in text:
+        return "", "unclosed_thought"
+    code = extract_first_code(text)
+    return (code, "ok") if code else ("", "empty")
+
+
+def kernel_prompt_token_ids(tokenizer, task, *, dialect, enable_thinking, prompt_style="halo"):
+    """Render one kernel prompt and encode it; the Halo style goes through ``eval_kernels._prompt`` like Step B."""
     rendered = tokenizer.apply_chat_template(
-        [{"role": "user", "content": _prompt(task, dialect)}],
+        kernel_messages(task, dialect=dialect, prompt_style=prompt_style),
         tokenize=False,
         add_generation_prompt=True,
         enable_thinking=enable_thinking,
@@ -299,12 +317,12 @@ def kernel_prompt_token_ids(tokenizer, task, *, dialect, enable_thinking):
     return encode_prompt(tokenizer, rendered)
 
 
-def kernel_sampling_kwargs(defaults, *, max_new_tokens, stop_token_ids, seed):
+def kernel_sampling_kwargs(defaults, *, max_new_tokens, stop_token_ids, seed, overrides=None):
     """The transformers pass draws one seeded sample per task; vLLM needs those same knobs per request."""
+    knobs = {"temperature": defaults.temperature, "top_k": defaults.top_k, "top_p": defaults.top_p}
+    knobs.update({k: v for k, v in (overrides or {}).items() if v is not None})
     return {
-        "temperature": defaults.temperature,
-        "top_k": defaults.top_k,
-        "top_p": defaults.top_p,
+        **knobs,
         "max_tokens": max_new_tokens,
         "stop_token_ids": list(stop_token_ids),
         "skip_special_tokens": False,
@@ -427,7 +445,7 @@ def kernel_candidate_row(
 ):
     """One Step A row: the extracted code, its provenance, and the diagnostics the ledger and Step B read."""
     ids, raw = decode_completion(tokenizer, completion, stop_ids)
-    code, status = _extract(raw)
+    code, status = extract_kernelbench(raw) if args.prompt_style == "kernelbench" else _extract(raw)
     fingerprint = {
         **_fingerprint(
             SimpleNamespace(
@@ -445,7 +463,12 @@ def kernel_candidate_row(
         "engine": "vllm",
         "max_model_len": args.max_model_len,
         "sampling_seed": seed,
+        "prompt_style": args.prompt_style,
     }
+    if args.prompt_style == "kernelbench":
+        fingerprint["prompt_sha256"] = _sha(
+            json.dumps(kernel_messages(task, dialect=args.dialect, prompt_style=args.prompt_style))
+        )
     return {
         "candidate_id": f"{task['task_id']}::{args.dialect}::{seed}",
         "task_id": task["task_id"],
@@ -482,10 +505,19 @@ def run_kernels(args, *, log=_stderr):
     tokenizer = load_tokenizer(model, args.template)
     stop_ids = resolve_stop_token_ids(tokenizer)
     template_hash = _sha(Path(args.template).read_text(encoding="utf-8"))
-    seeds = [seed % (1 << 63) for seed in task_seeds(args.seed, tasks)]
+    # Sample 0 keeps the single-sample seeds; each further sample draws from its own derived stream.
+    unique = tasks
+    tasks, seeds, sample_ids = [], [], []
+    for sample in range(args.num_samples):
+        tasks += unique
+        seeds += [s % (1 << 63) for s in task_seeds(args.seed if sample == 0 else f"{args.seed}:s{sample}", unique)]
+        sample_ids += [sample] * len(unique)
     prompts = {
         thinking: [
-            kernel_prompt_token_ids(tokenizer, task, dialect=args.dialect, enable_thinking=thinking) for task in tasks
+            kernel_prompt_token_ids(
+                tokenizer, task, dialect=args.dialect, enable_thinking=thinking, prompt_style=args.prompt_style
+            )
+            for task in tasks
         ]
         for thinking in thinkings
     }
@@ -499,7 +531,11 @@ def run_kernels(args, *, log=_stderr):
         params = sampling_params(
             [
                 kernel_sampling_kwargs(
-                    defaults, max_new_tokens=args.max_new_tokens, stop_token_ids=stop_ids, seed=seed
+                    defaults,
+                    max_new_tokens=args.max_new_tokens,
+                    stop_token_ids=stop_ids,
+                    seed=seed,
+                    overrides={"temperature": args.temperature, "top_p": args.top_p, "top_k": args.top_k},
                 )
                 for seed in seeds
             ]
@@ -523,8 +559,10 @@ def run_kernels(args, *, log=_stderr):
             )
             for task, request, ids, seed in zip(tasks, requests, prompt_ids, seeds, strict=True)
         ]
-        for row in rows:
+        for row, sample_id in zip(rows, sample_ids, strict=True):
             row["gen_elapsed_s"] = elapsed
+            row["sample_id"] = sample_id
+            row["sampling"] = {k: getattr(params[0], k) for k in ("temperature", "top_p", "top_k", "max_tokens")}
         write_jsonl(path, rows)
         statuses = sorted({row["extract_status"] for row in rows})
         written.append(
@@ -610,7 +648,17 @@ def build_parser(argv=None):
     )
     parser.add_argument("--problems", type=Path, help="Kernel problems JSONL/JSON, as eval_kernels loads them.")
     parser.add_argument("--dialect", choices=("cuda", "triton"), default="cuda")
+    parser.add_argument(
+        "--prompt-style",
+        choices=("halo", "kernelbench"),
+        default="halo",
+        help="kernelbench sends the KernelBench-Verified harness's prompt and reads its first code block.",
+    )
     parser.add_argument("--max-tasks", type=int)
+    parser.add_argument("--num-samples", type=int, default=1, help="Independent seeded draws per task.")
+    parser.add_argument("--temperature", type=float, help="Override the model's default sampling temperature.")
+    parser.add_argument("--top-p", type=float, help="Override the model's default top-p.")
+    parser.add_argument("--top-k", type=int, help="Override the model's default top-k.")
     parser.add_argument("--sentinels", type=Path, help="Sentinel JSONL for --mode general.")
     parser.add_argument("--max-per-domain", type=int)
     parser.add_argument("--baseline-json", type=Path, help="Base report to diff against (paired McNemar).")
@@ -625,6 +673,8 @@ def build_parser(argv=None):
             parser.error("--mode general needs --sentinels")
         if args.enable_thinking_list is not None:
             parser.error("--mode general is one greedy pass; use --enable-thinking")
+    if args.num_samples < 1:
+        parser.error("num-samples must be positive")
     if min(args.max_new_tokens, args.max_model_len) < 1 or (args.max_tasks is not None and args.max_tasks < 1):
         parser.error("max-new-tokens, max-model-len and max-tasks must be positive")
     if args.max_per_domain is not None and args.max_per_domain < 1:

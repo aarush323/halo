@@ -433,6 +433,14 @@ def test_kernel_rows_are_fenced_and_take_the_build_time_prompt():
     ]
 
 
+@pytest.mark.parametrize("field", ["reasoning_content", "turn2_reasoning", "k3_reasoning"])
+def test_kernel_reasoning_is_labelled_and_supervised(field):
+    row = {**_cuda_row("a"), "reference_code": LINEAR_REF, field: "pick a fused kernel"}
+    messages = sft.messages_of(row)
+    assert messages[1]["reasoning_content"] == "pick a fused kernel"
+    assert "pick a fused kernel" in sft.assistant_text(messages)
+
+
 def test_whitespace_reasoning_never_renders_an_empty_thought():
     assert "reasoning_content" not in sft._message({"role": "assistant", "content": "x", "reasoning_content": " \n "})
 

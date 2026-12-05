@@ -178,6 +178,10 @@ ignore = [
 "tests/**" = ["E402", "T20", "E741", "B007", "B023", "SIM117"]
 # Scripts are CLIs — prints are the interface.
 "scripts/**" = ["T20"]
+# The RFT pipeline drivers under competition/ are job-launch CLIs — prints are their interface.
+"competition/rft/**" = ["T20"]
+# The paper's figure generator prints what it wrote; it runs from the command line.
+"competition/reports/**" = ["T20"]
 # Build-time image checks: printing each result is their interface.
 "docker/**/verify_*.py" = ["T20"]
 # Build-time config-parity gate + its fixture generator: printed results are the interface.

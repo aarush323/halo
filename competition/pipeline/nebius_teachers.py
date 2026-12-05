@@ -1,8 +1,9 @@
 """Concurrent Nebius/OpenRouter teacher generation for the ft-gemma CUDA pipeline.
 
 Never uses Mistral models as teachers. Teachers are served by Nebius
-(`https://api.tokenfactory.nebius.com/v1/chat/completions`) and OpenRouter
-(`https://openrouter.ai/api/v1/chat/completions`). All outputs are checkpointed
+(`https://api.tokenfactory.nebius.com/v1/chat/completions`), OpenRouter
+(`https://openrouter.ai/api/v1/chat/completions`) and SubQ
+(`https://api.subq.ai/v1/chat/completions`). All outputs are checkpointed
 incrementally to JSONL and are resume-safe: rerunning a subcommand skips work
 already present in the output file. A shared budget ceiling (--max-usd) stops
 new calls once estimated spend exceeds it.
@@ -78,8 +79,11 @@ logger = logging.getLogger("pipeline.teachers")
 
 NEBIUS_URL = "https://api.tokenfactory.nebius.com/v1/chat/completions"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+SUBQ_URL = "https://api.subq.ai/v1/chat/completions"
 
 OPENROUTER_DEV_MODEL = "google/gemma-4-26b-a4b-it"
+
+SUBQ_TEACHERS: tuple[str, ...] = ("subq-savant-latest",)
 
 NEBIUS_TEACHERS: tuple[str, ...] = (
     "deepseek-ai/DeepSeek-V4-Pro-0813",
@@ -88,6 +92,7 @@ NEBIUS_TEACHERS: tuple[str, ...] = (
     "zai-org/GLM-5.3",
     "openai/gpt-oss-120b",
 )
+ALL_TEACHERS: tuple[str, ...] = NEBIUS_TEACHERS + SUBQ_TEACHERS
 
 # Cost estimates are only used for the --max-usd guard, not for billing.
 NEBIUS_PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
@@ -98,6 +103,9 @@ NEBIUS_PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
     "openai/gpt-oss-120b": (0.15, 0.60),
 }
 OPENROUTER_PRICE_USD_PER_MTOK = (0.15, 0.60)
+SUBQ_PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
+    "subq-savant-latest": (0.10, 0.50),
+}
 
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 FAILOVER_STATUS = {401, 402, 429}
@@ -212,14 +220,18 @@ class TeacherClient:
         raise NotImplementedError
 
     def _finish(self, data: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        text = data.get("choices", [{}])[0].get("message", {}).get("content") or ""
+        message = data.get("choices", [{}])[0].get("message", {})
+        text = message.get("content") or ""
+        reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+        if not isinstance(reasoning, str):
+            reasoning = ""
         usage = data.get("usage") or {}
         prompt_chars = sum(len(str(m.get("content", ""))) for m in payload.get("messages", []))
         in_tok = int(usage.get("prompt_tokens") or max(1, payload_chars_estimate(prompt_chars)))
         out_tok = int(usage.get("completion_tokens") or max(1, len(text) // 4))
         pin, pout = self.prices
         usd = in_tok / 1e6 * pin + out_tok / 1e6 * pout
-        return {"text": text, "usage": usage, "usd_est": usd}
+        return {"text": text, "reasoning": reasoning, "usage": usage, "usd_est": usd}
 
 
 def payload_chars_estimate(chars: int) -> int:
@@ -312,6 +324,31 @@ class OpenRouterClient(TeacherClient):
         return self._finish(response.json(), payload)
 
 
+class SubQClient(TeacherClient):
+    """OpenAI-compatible SubQ client (api.subq.ai/v1)."""
+
+    service = "subq"
+
+    def __init__(self, api_key: str, model: str, *, base_url: str = SUBQ_URL,
+                 reasoning_effort: str | None = None, **kwargs: Any) -> None:
+        prices = SUBQ_PRICES_USD_PER_MTOK.get(model, (0.10, 0.50))
+        super().__init__(api_key, model, prices=prices, **kwargs)
+        self.base_url = base_url
+        self.reasoning_effort = reasoning_effort
+
+    def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        body = (
+            {**payload, "reasoning_effort": self.reasoning_effort}
+            if self.reasoning_effort and "reasoning_effort" not in payload
+            else payload
+        )
+        response = requests.post(self.base_url, json=body, headers=headers, timeout=self.timeout)
+        if response.status_code != 200:
+            raise _ApiError(response.status_code, response.text)
+        return self._finish(response.json(), body)
+
+
 def make_openrouter_client(env: dict[str, str], model: str = OPENROUTER_DEV_MODEL) -> OpenRouterClient:
     api_key = env.get("OPENROUTER_API_KEY")
     if not api_key:
@@ -324,6 +361,20 @@ def make_nebius_client(env: dict[str, str], model: str) -> NebiusClient:
     if not api_key:
         raise SystemExit("NEBIUS_API_KEY missing: set it in .env or the environment")
     return NebiusClient(api_key, model)
+
+
+def make_subq_client(env: dict[str, str], model: str) -> SubQClient:
+    api_key = env.get("SUBQ_API_KEY")
+    if not api_key:
+        raise SystemExit("SUBQ_API_KEY missing: set it in .env or the environment")
+    return SubQClient(api_key, model, base_url=env.get("SUBQ_BASE_URL", SUBQ_URL))
+
+
+def make_teacher_client(env: dict[str, str], model: str) -> TeacherClient:
+    """Return the client for a teacher model from any registered provider."""
+    if model in SUBQ_TEACHERS:
+        return make_subq_client(env, model)
+    return make_nebius_client(env, model)
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +461,7 @@ def _generate_one(client: TeacherClient, prompt: str, *, tag: str, task_key: str
         "service": client.service,
         "params": params,
         "text": result["text"],
+        "reasoning_content": result.get("reasoning") or "",
         "code": extract_python_code_block(result["text"]),
         "usage": result["usage"],
         "usd_est": result["usd_est"] if "token_cost_usd" in result else round(result["usd_est"], 6),
@@ -545,11 +597,11 @@ def cmd_generate(args: argparse.Namespace) -> None:
     if not tasks:
         raise SystemExit(f"no train tasks found at {args.tasks}")
     weights = _parse_teacher_spec(args.teacher_weights)
-    unknown = [m for m in weights if m not in NEBIUS_TEACHERS]
+    unknown = [m for m in weights if m not in ALL_TEACHERS]
     if unknown:
-        raise SystemExit(f"unknown Nebius teachers: {unknown}; allowed: {list(NEBIUS_TEACHERS)}")
+        raise SystemExit(f"unknown teachers: {unknown}; allowed: {list(ALL_TEACHERS)}")
     env = load_env()
-    out_path = TEACHERS_DIR / "direct_candidates.jsonl"
+    out_path = Path(args.out_dir) / "direct_candidates.jsonl"
     done = checkpoint_keys(out_path, "tag")
     jobs: list[tuple[Any, ...]] = []
     for model, count in weights.items():
@@ -563,7 +615,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
                 params = {"temperature": args.temperature, "max_tokens": args.max_tokens}
                 jobs.append((task, tag, prompt, params))
     guard = CostGuard(args.max_usd)
-    clients = {m: make_nebius_client(env, m) for m in weights}
+    clients = {m: make_teacher_client(env, m) for m in weights}
     logger.info("generate: %d calls across teachers %s", len(jobs), list(weights))
 
     def worker(job):
@@ -601,7 +653,7 @@ def cmd_repair(args: argparse.Namespace) -> None:
         raise SystemExit("no failed/slow candidates to repair")
     weights = _parse_teacher_spec(args.teacher_weights)
     env = load_env()
-    out_path = TEACHERS_DIR / "repair_candidates.jsonl"
+    out_path = Path(args.out_dir) / "repair_candidates.jsonl"
     completed = {r["candidate_id"]: r for r in read_jsonl(out_path)}
     done = set(completed)
     jobs: list[tuple[Any, ...]] = []
@@ -625,7 +677,7 @@ def cmd_repair(args: argparse.Namespace) -> None:
         done.add(cid)
         per_task[tid] += 1
     guard = CostGuard(args.max_usd)
-    clients = {m: make_nebius_client(env, m) for m in weights}
+    clients = {m: make_teacher_client(env, m) for m in weights}
     models = list(weights)
     logger.info("repair: %d candidates to repair", len(jobs))
 
@@ -648,6 +700,7 @@ def cmd_repair(args: argparse.Namespace) -> None:
             "repair_prompt": prompt,
             "verifier_feedback": row.get("verifier_feedback") or row.get("feedback"),
             "turn2_code": fixed_code,
+            "turn2_reasoning": result.get("reasoning") or "",
             "usd_est": round(result["usd_est"], 6),
         }
         append_jsonl(out_path, record)
@@ -682,12 +735,12 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
         raise SystemExit("no tasks with >=2 verified correct kernels of differing speed")
     weights = _parse_teacher_spec(args.teacher_weights)
     env = load_env()
-    out_path = TEACHERS_DIR / "contrastive_candidates.jsonl"
+    out_path = Path(args.out_dir) / "contrastive_candidates.jsonl"
     done = checkpoint_keys(out_path, "candidate_id")
     jobs = [(key, k1, k2, ref) for key, k1, k2, ref in pairs
             if f"{key}-k3" not in done and ref]
     guard = CostGuard(args.max_usd)
-    clients = {m: make_nebius_client(env, m) for m in weights}
+    clients = {m: make_teacher_client(env, m) for m in weights}
     models = list(weights)
     logger.info("contrastive: %d (K1, K2) pairs to synthesize K3 for", len(jobs))
 
@@ -714,6 +767,7 @@ def cmd_contrastive(args: argparse.Namespace) -> None:
             "k2_speedup_tf32_median": k2.get("speedup_tf32_median"),
             "ref_code": ref,
             "k3_code": k3,
+            "k3_reasoning": result.get("reasoning") or "",
             "usd_est": round(result["usd_est"], 6),
         }
         append_jsonl(out_path, record)
@@ -754,6 +808,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--seed", type=int, default=42)
         if tasks:
             p.add_argument("--tasks", default=str(tasks))
+        p.add_argument("--out-dir", default=str(TEACHERS_DIR),
+                       help="directory for checkpointed candidate JSONL (keep rounds separate)")
 
     p = sub.add_parser("dev-ab", help="CUDA vs Triton x thinking ablation on dev tasks")
     common(p, str(DEV_TASKS_PATH))

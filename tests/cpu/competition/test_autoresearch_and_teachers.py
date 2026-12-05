@@ -959,6 +959,32 @@ def test_a_nebius_client_prices_a_known_model_and_defaults_an_unknown_one():
     assert nt.NebiusClient("k", "unknown/model").prices == (0.50, 1.80)
 
 
+def test_a_subq_client_prices_its_model_and_posts_to_the_subq_url(teacher_http):
+    teacher_http.scripted.append(
+        _StubResponse(
+            200,
+            {
+                "choices": [{"message": {"content": "```python\nclass ModelNew: pass\n```",
+                                         "reasoning_content": "fuse relu into one kernel"}}],
+                "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000},
+            },
+        )
+    )
+    client = nt.SubQClient("k", "subq-savant-latest")
+    result = client.chat([{"role": "user", "content": "write a kernel"}], temperature=0.7)
+    assert result["reasoning"] == "fuse relu into one kernel"
+    assert result["usd_est"] == pytest.approx(0.10 + 0.50)
+    url, kwargs = teacher_http.calls[0]
+    assert url == nt.SUBQ_URL
+    assert kwargs["json"]["model"] == "subq-savant-latest"
+    assert kwargs["headers"]["Authorization"] == "Bearer k"
+
+
+def test_reasoning_defaults_to_empty_when_the_teacher_sends_none(teacher_http):
+    teacher_http.scripted.append(_completion())
+    assert nt.SubQClient("k", "subq-savant-latest").chat([{"role": "user", "content": "p"}])["reasoning"] == ""
+
+
 def test_a_nebius_chat_returns_text_usage_and_a_usd_estimate(teacher_http):
     teacher_http.scripted.append(_completion(usage={"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}))
     client = nt.NebiusClient("k", "openai/gpt-oss-120b")
@@ -1056,7 +1082,12 @@ def test_the_client_factories_refuse_a_missing_key():
         nt.make_nebius_client({}, "openai/gpt-oss-120b")
     with pytest.raises(SystemExit, match="OPENROUTER_API_KEY"):
         nt.make_openrouter_client({})
+    with pytest.raises(SystemExit, match="SUBQ_API_KEY"):
+        nt.make_subq_client({}, "subq-savant-latest")
     assert nt.make_nebius_client({"NEBIUS_API_KEY": "k"}, "zai-org/GLM-5.3").api_key == "k"
+    assert nt.make_subq_client({"SUBQ_API_KEY": "k"}, "subq-savant-latest").api_key == "k"
+    assert isinstance(nt.make_teacher_client({"SUBQ_API_KEY": "k"}, "subq-savant-latest"), nt.SubQClient)
+    assert isinstance(nt.make_teacher_client({"NEBIUS_API_KEY": "k"}, "zai-org/GLM-5.3"), nt.NebiusClient)
     client = nt.make_openrouter_client({"OPENROUTER_API_KEY": "a", "OPENROUTER_API_KEY_SECONDARY": "b"})
     assert (client.api_key, client.secondary_key) == ("a", "b")
     assert client.model == nt.OPENROUTER_DEV_MODEL

@@ -167,15 +167,22 @@ def stage_records() -> list[dict[str, Any]]:
     return [row for row in rows if str(row.get("name", "")).startswith(JOB_NAME_PREFIX)]
 
 
+def latest_jobs(tag: str | None = None) -> list[dict[str, Any]]:
+    """The last record each job wrote: the runner logs a second row when a job reaches a terminal state."""
+    latest: dict[str, dict[str, Any]] = {}
+    for row in stage_records():
+        if tag is not None and tag not in str(row.get("name", "")):
+            continue
+        key = row.get("id") or row.get("name")
+        latest[key] = {**latest.get(key, {}), **row}
+    return list(latest.values())
+
+
 def stage_spend() -> dict[str, Any]:
     """What this stage has been billed so far, counting only the runner's cost estimates."""
-    spent = 0.0
-    active = []
-    for row in stage_records():
-        if row.get("usd_est") is not None:
-            spent += float(row["usd_est"])
-        if row.get("status") in ACTIVE_STATUSES and row.get("id"):
-            active.append(row["id"])
+    rows = latest_jobs()
+    spent = sum(float(row["usd_est"]) for row in rows if row.get("usd_est") is not None)
+    active = [row["id"] for row in rows if row.get("status") in ACTIVE_STATUSES and row.get("id")]
     return {"spent_usd": round(spent, 4), "active_job_ids": sorted(set(active))}
 
 
@@ -567,9 +574,17 @@ def cmd_report(args: argparse.Namespace) -> int:
         for test in [paired_test(rows, left, right, field)]
         if test is not None
     ]
-    generation = read_state(tag, "generate.json") or {}
-    grading = read_state(tag, "grade.json") or {}
-    jobs = [*generation.get("jobs", []), *([grading["job"]] if grading.get("job") else [])]
+    jobs = [
+        {
+            "name": job.get("name"),
+            "id": job.get("id"),
+            "status": job.get("status"),
+            "diagnosis": job.get("diagnosis"),
+            "running_secs": job.get("running_secs"),
+            "usd_est": job.get("usd_est"),
+        }
+        for job in latest_jobs(tag)
+    ]
     payload = {
         "stage": "report",
         "tag": tag,

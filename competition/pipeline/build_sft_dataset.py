@@ -145,6 +145,10 @@ def _kernel_code(row: dict[str, Any]) -> str:
     return row.get("turn2_code") or row.get("k3_code") or row.get("code") or row.get("candidate_code") or ""
 
 
+def _kernel_reasoning(row: dict[str, Any]) -> str:
+    return row.get("turn2_reasoning") or row.get("k3_reasoning") or row.get("reasoning_content") or ""
+
+
 def messages_of(row: dict[str, Any]) -> list[dict[str, Any]] | None:
     """Render kernels under the current eval prompt and preserve anchor conversations."""
     user = row.get("prompt") or row.get("prompts") or row.get("user_prompt") or row.get("question")
@@ -154,13 +158,17 @@ def messages_of(row: dict[str, Any]) -> list[dict[str, Any]] | None:
         user = build_direct_cuda_prompt(ref) if ref else user
         if not user and row.get("messages"):
             user = user_text(row["messages"][:1])
-        assistant = format_kernel_answer(code)
+        assistant: dict[str, Any] = {"role": "assistant", "content": format_kernel_answer(code)}
+        reasoning = _kernel_reasoning(row)
+        if reasoning:
+            assistant["reasoning_content"] = reasoning
     elif row.get("messages"):
         return [_message(m) for m in row["messages"]]
     else:
         assistant = row.get("response") or row.get("responses")
     if user and assistant:
-        return [{"role": "user", "content": str(user)}, {"role": "assistant", "content": str(assistant)}]
+        message = assistant if isinstance(assistant, dict) else {"role": "assistant", "content": str(assistant)}
+        return [{"role": "user", "content": str(user)}, message]
     return None
 
 

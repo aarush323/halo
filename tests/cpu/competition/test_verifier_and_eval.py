@@ -25,7 +25,7 @@ from competition.eval_general import (
     strip_gemma4_thinking_and_stops,
 )
 from competition.eval_kernels import _extract, load_problems, paired_bootstrap_ci, summarize
-from competition.verifier import static_antihack_check
+from competition.verifier import static_antihack_check, validate_build_options
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE = REPO_ROOT / "jinja-templates" / "gemma4" / "gemma4-reasoning-effort.jinja"
@@ -687,3 +687,16 @@ def test_kernel_eval_resume_flag_without_a_checkpoint_runs_every_problem(tmp_pat
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def test_build_options_drop_empty_flags_and_keep_refusals():
+    kept = validate_build_options(
+        {"build_directory": None, "extra_ldflags": [""], "extra_cflags": [""], "extra_cuda_cflags": ["-O3", " "]}
+    )
+    assert kept["extra_ldflags"] == [] and kept["extra_cflags"] == [] and kept["extra_cuda_cflags"] == ["-O3"]
+    with pytest.raises(ValueError, match="linker flags"):
+        validate_build_options({"extra_ldflags": ["-lcublas"]})
+    with pytest.raises(ValueError, match="linker flags"):
+        validate_build_options({"build_directory": "/tmp/x"})
+    with pytest.raises(ValueError, match="Unsupported extra_cflags"):
+        validate_build_options({"extra_cflags": ["-fplugin=evil.so"]})

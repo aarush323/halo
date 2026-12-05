@@ -1,0 +1,109 @@
+{
+  "rows": 254,
+  "tasks": 241,
+  "families": 52,
+  "input_grades": 1547,
+  "modal_wave": 7,
+  "modal_regrade_reports": 5,
+  "modal_report_errors": [
+    {
+      "report": "or26/modal_out.jsonl",
+      "shard": "s004#0",
+      "error": "ValueError: Candidate file mixes generation settings for batch_size"
+    },
+    {
+      "report": "or26/modal_out.jsonl",
+      "shard": "s008#0",
+      "error": "ValueError: Candidate file mixes generation settings for batch_size"
+    },
+    {
+      "report": "or26/modal_out.jsonl",
+      "shard": "s012#0",
+      "error": "Candidate IDs differ from the shard input"
+    }
+  ],
+  "by_class": {
+    "layout_odd_tail": 61,
+    "memory_bound": 72,
+    "compute_gemm": 45,
+    "reduction_scan": 76
+  },
+  "by_generator": {
+    "deepseek-fix": 13,
+    "gemma26b-vllm": 107,
+    "gemma26b-openrouter": 89,
+    "gemma31b": 45
+  },
+  "by_grading_gpu": {
+    "h200": 42,
+    "l4": 205,
+    "t4": 7
+  },
+  "by_generator_and_gpu": {
+    "deepseek-fix/h200": 6,
+    "gemma26b-vllm/h200": 36,
+    "gemma26b-vllm/l4": 71,
+    "gemma26b-openrouter/l4": 89,
+    "deepseek-fix/t4": 7,
+    "gemma31b/l4": 45
+  },
+  "dropped": {
+    "modal_shard_candidate_mismatch": 30,
+    "not_correct": 1132,
+    "too_long": 2,
+    "second_lacks_speed_evidence": 28,
+    "slow_with_alternative": 24,
+    "family_cap": 17,
+    "second_class_coverage": 29,
+    "per_task_cap": 28,
+    "reduction_share_cap": 3
+  },
+  "max_rendered_tokens": 19724,
+  "total_rendered_tokens": 3807367,
+  "max_length": 20480,
+  "selection": {
+    "max_tokens": 16000,
+    "min_overlap": 0.0,
+    "per_task": 2,
+    "per_family": 8,
+    "reduction_share": 0.3,
+    "exclude_deepseek_fix": false,
+    "clear_speedup": 1.1,
+    "slow_speedup": 0.5
+  },
+  "model_revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+  "template_sha256": "f798c1d688e85e062db91c7111f19c0e0eaeff57d2310a4da7f0d5b64ef5a798",
+  "dataset_sha256": "25f2d8b39f3470e5aed70c160fa985fec5c12c4a0df16da5c1fe780136466ec0",
+  "prompt_checks": [
+    {
+      "candidate_id": "train-ly_transpose_contiguous_bias-v5::cuda::8947329469144875787-fix",
+      "task_id": "train-ly_transpose_contiguous_bias-v5",
+      "generator": "deepseek-fix",
+      "grading_gpu": "h200",
+      "grading_report": "fix/grade.json.ckpt.jsonl",
+      "speedup": 1.6573593391721757,
+      "prompt_tokens": 3170,
+      "rendered_tokens": 12724
+    },
+    {
+      "candidate_id": "train-ly_transpose_contiguous_bias-v8::cuda::463723176655135796",
+      "task_id": "train-ly_transpose_contiguous_bias-v8",
+      "generator": "gemma26b-vllm",
+      "grading_gpu": "l4",
+      "grading_report": "or26/modal_out.jsonl",
+      "speedup": 1.7362090324284931,
+      "prompt_tokens": 3171,
+      "rendered_tokens": 14937
+    },
+    {
+      "candidate_id": "train-mb_conv_bias_gn_silu_res-v1::cuda::533321857845012805-fix",
+      "task_id": "train-mb_conv_bias_gn_silu_res-v1",
+      "generator": "deepseek-fix",
+      "grading_gpu": "t4",
+      "grading_report": "fix/rest.grade.json",
+      "speedup": 0.07853164146833319,
+      "prompt_tokens": 3888,
+      "rendered_tokens": 16757
+    }
+  ]
+}

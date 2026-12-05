@@ -300,6 +300,30 @@ def _load_extension(path, name):
     return module
 
 
+def validate_build_options(options):
+    """Raise on a ``load_inline`` option the sandbox refuses; drop empty flag strings, which are no-ops.
+
+    The KernelBench prompt's own example passes ``extra_ldflags=[""]`` and ``extra_cflags=[""]``.
+    """
+    options = dict(options)
+    for key in ("extra_ldflags", "extra_include_paths", "extra_cflags", "extra_cuda_cflags"):
+        if isinstance(options.get(key), (list, tuple)):
+            options[key] = [f for f in options[key] if not (isinstance(f, str) and not f.strip())]
+    if any(options.get(k) for k in ("build_directory", "extra_ldflags", "extra_include_paths")):
+        raise ValueError("Custom build paths or linker flags are unsupported")
+    for key in ("extra_cflags", "extra_cuda_cflags"):
+        if any(
+            not re.fullmatch(
+                r"(?:-O[0-3]|-std=c\+\+\d+|--?(?:use_fast_math|lineinfo)|--expt-[\w-]+|"
+                r"--ptxas-options=-v|-arch=sm_\d+a?)",
+                f,
+            )
+            for f in options.get(key) or ()
+        ):
+            raise ValueError(f"Unsupported {key}")
+    return options
+
+
 def _instrument(torch, job, cache, info, emit):
     import torch.utils.cpp_extension as cpp  # noqa: PLC0415
 
@@ -351,18 +375,7 @@ def _instrument(torch, job, cache, info, emit):
         bound = inspect.signature(inline).bind(*args, **kwargs)
         bound.apply_defaults()
         options = dict(bound.arguments)
-        if any(options.get(k) for k in ("build_directory", "extra_ldflags", "extra_include_paths")):
-            raise ValueError("Custom build paths or linker flags are unsupported")
-        for key in ("extra_cflags", "extra_cuda_cflags"):
-            if any(
-                not re.fullmatch(
-                    r"(?:-O[0-3]|-std=c\+\+\d+|--?(?:use_fast_math|lineinfo)|--expt-[\w-]+|"
-                    r"--ptxas-options=-v|-arch=sm_\d+a?)",
-                    f,
-                )
-                for f in options.get(key) or ()
-            ):
-                raise ValueError(f"Unsupported {key}")
+        options = validate_build_options(options)
         options["extra_cuda_cflags"] = list(
             dict.fromkeys([*(options.get("extra_cuda_cflags") or []), "--ptxas-options=-v"])
         )
