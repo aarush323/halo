@@ -46,7 +46,7 @@ One H200, about 45 minutes per KernelBench arm with the model download. `score_k
 
 ## Limits
 
-One sample per task and one measured seed for KernelBench; the correct-count gain is not conventionally significant at 197 tasks. The official-prompt dev48 arm regresses and the sentinel mean slips slightly. On ComputeEval the adapter does not beat the base over three seeds and is more variable, with seed 44 at 7 against 12 passed; the first seed's gain did not reproduce. Only Gemma-4 26B-A4B was tested, and the recipe has not been tried on other families. The manifest's `limitations` field repeats these in full.
+One sample per task and one measured seed (42) for KernelBench, and the judges' three-seed rerun is not measured here; the correct-count gain is not conventionally significant at 197 tasks. Single-seed gains on this model can be noisy: the ComputeEval secondary eval over three seeds shows no gain and more variance, with the adapter ending without an extractable file on 11 of 24 problems at seed 44 against 7, and the first seed's gain did not reproduce. The official-prompt dev48 arm regresses and the sentinel mean slips slightly. Only Gemma-4 26B-A4B was tested, and the recipe has not been tried on other families. The manifest's `limitations` field repeats these in full.
 
 ## Acknowledgment
 

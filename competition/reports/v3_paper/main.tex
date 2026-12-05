@@ -500,6 +500,9 @@ These numbers are useful only with the caveats attached.
 \begin{itemize}
   \item The benchmark uses our prompt, our extractor and one sample per task, so it measures the recipe
         from end to end rather than isolating one component.
+  \item The 197-task evaluation is one seed (42), and the judges' three-seed rerun is not measured here.
+        The ComputeEval three-seed result above is our evidence that single-seed gains on this model can
+        be noisy, so the headline is reported with that caveat.
   \item Correctness sits at $p=0.052$ with an interval of $+0.5$ to $+11.2$ points: real, and not
         conventionally significant at $n=197$.
   \item Level 1 correctness does not move. Level 2 does the work.
