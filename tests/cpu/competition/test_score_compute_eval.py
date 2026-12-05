@@ -83,3 +83,7 @@ def test_the_summary_counts_each_problem_once(tmp_path):
     rows = [{"task_id": "CUDA/1"}, {"task_id": "CUDA/2"}, {"task_id": "CUDA/1"}]
     (tmp_path / "grade.json").write_text(json.dumps({"compiled": 2, "passed": 1, "rows": rows}))
     assert scorer.metrics(tmp_path) == {"tasks": 2, "compiled": 2, "passed": 1}
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

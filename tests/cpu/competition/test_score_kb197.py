@@ -1,7 +1,6 @@
 """Drift pins for the one-command eval: engine selection, the two stage commands, and their shared protocol."""
 
 import json
-import sys
 
 import pytest
 
@@ -68,4 +67,4 @@ def test_metrics_read_the_report_the_harness_writes(tmp_path):
 
 
 if __name__ == "__main__":
-    sys.exit(pytest.main([__file__, "-v"]))
+    raise SystemExit(pytest.main([__file__, "-v"]))

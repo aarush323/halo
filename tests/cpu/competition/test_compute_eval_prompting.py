@@ -260,3 +260,7 @@ def test_baseline_candidate_grades_the_released_solution():
     assert candidate["extracted"] == {"path": released["path"], "content": released["content"]}
     assert candidate["task_id"] == problem["task_id"]
     assert candidate["arm"] == "baseline"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

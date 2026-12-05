@@ -710,10 +710,6 @@ def test_kernel_eval_resume_flag_without_a_checkpoint_runs_every_problem(tmp_pat
     assert not eval_kernels.checkpoint_path(output).exists()
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))
-
-
 def test_build_options_drop_empty_flags_and_keep_refusals():
     kept = validate_build_options(
         {"build_directory": None, "extra_ldflags": [""], "extra_cflags": [""], "extra_cuda_cflags": ["-O3", " "]}
@@ -725,3 +721,7 @@ def test_build_options_drop_empty_flags_and_keep_refusals():
         validate_build_options({"build_directory": "/tmp/x"})
     with pytest.raises(ValueError, match="Unsupported extra_cflags"):
         validate_build_options({"extra_cflags": ["-fplugin=evil.so"]})
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
