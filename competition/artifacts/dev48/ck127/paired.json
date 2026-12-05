@@ -1,0 +1,44 @@
+{
+  "metrics": {
+    "Correct_4dist%": {
+      "tasks": 48,
+      "improved": 5,
+      "regressed": 3,
+      "mcnemar_p": 0.726562,
+      "significant": false,
+      "net": 2,
+      "base": 8,
+      "candidate": 10
+    },
+    "Fast(>1x)%": {
+      "tasks": 48,
+      "improved": 6,
+      "regressed": 3,
+      "mcnemar_p": 0.507812,
+      "significant": false,
+      "net": 3,
+      "base": 7,
+      "candidate": 10
+    }
+  },
+  "generation": {
+    "base": {
+      "compiled": 19,
+      "extracted": 39,
+      "nonempty_thoughts": 48,
+      "median_thought_characters": 26406.5,
+      "median_generated_tokens": 12729.5,
+      "token_cap_hits": 7
+    },
+    "candidate": {
+      "compiled": 26,
+      "extracted": 44,
+      "nonempty_thoughts": 48,
+      "median_thought_characters": 26013.0,
+      "median_generated_tokens": 12107.5,
+      "token_cap_hits": 4
+    }
+  },
+  "invalid_pairs": [],
+  "complete_valid_comparison": true
+}

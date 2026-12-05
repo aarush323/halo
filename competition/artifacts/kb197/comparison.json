@@ -1,0 +1,399 @@
+{
+  "benchmark": "KernelBench-Verified L1/L2",
+  "task_count": 197,
+  "models": {
+    "base": "google/gemma-4-26B-A4B-it",
+    "v3": "train-v3-e84413e59228/checkpoint-127"
+  },
+  "settings": {
+    "hardware": "H200",
+    "seed": 42,
+    "mode": "final_4dist",
+    "timing": "hardened",
+    "max_new_tokens": 16384
+  },
+  "counts": {
+    "base": {
+      "compiled": 45,
+      "correct": 11,
+      "fast_gt_1x": 5,
+      "fast_gt_1_5x": 2,
+      "token_cap": 27,
+      "correct_only_geomean_speedup": 0.5432995519236791
+    },
+    "v3": {
+      "compiled": 93,
+      "correct": 22,
+      "fast_gt_1x": 9,
+      "fast_gt_1_5x": 4,
+      "token_cap": 26,
+      "correct_only_geomean_speedup": 0.37662557044381156
+    }
+  },
+  "by_level": {
+    "level1": {
+      "base": {
+        "compiled": 32,
+        "correct": 4,
+        "fast_gt_1x": 2,
+        "fast_gt_1_5x": 2,
+        "token_cap": 13,
+        "correct_only_geomean_speedup": 1.0642705207087433
+      },
+      "v3": {
+        "compiled": 54,
+        "correct": 4,
+        "fast_gt_1x": 1,
+        "fast_gt_1_5x": 1,
+        "token_cap": 15,
+        "correct_only_geomean_speedup": 0.17069501982136062
+      }
+    },
+    "level2": {
+      "base": {
+        "compiled": 13,
+        "correct": 7,
+        "fast_gt_1x": 3,
+        "fast_gt_1_5x": 0,
+        "token_cap": 14,
+        "correct_only_geomean_speedup": 0.3699771945440735
+      },
+      "v3": {
+        "compiled": 39,
+        "correct": 18,
+        "fast_gt_1x": 8,
+        "fast_gt_1_5x": 3,
+        "token_cap": 11,
+        "correct_only_geomean_speedup": 0.44904009920696336
+      }
+    }
+  },
+  "official_metrics": {
+    "base": {
+      "tasks": 197,
+      "Compile%": 22.84263959390863,
+      "Correct_4dist%": 5.583756345177665,
+      "Fast(>1x)%": 2.5380710659898478,
+      "Fast(>1.25x)%": 1.5228426395939085,
+      "Fast(>1.5x)%": 1.015228426395939,
+      "invalid_episodes": 0,
+      "scored_timing_tasks": 11,
+      "correct_only_geomean_speedup": 0.5432995519236791,
+      "correct_only_geomean_speedup_ci95": [
+        0.25480501726566573,
+        1.1814106299598168
+      ],
+      "memory_efficiency_geomean_reference_over_candidate": 2.092692514820337,
+      "memory_efficiency_tasks": 11
+    },
+    "v3": {
+      "tasks": 197,
+      "Compile%": 47.20812182741117,
+      "Correct_4dist%": 11.16751269035533,
+      "Fast(>1x)%": 4.568527918781726,
+      "Fast(>1.25x)%": 2.5380710659898478,
+      "Fast(>1.5x)%": 2.030456852791878,
+      "invalid_episodes": 0,
+      "scored_timing_tasks": 22,
+      "correct_only_geomean_speedup": 0.37662557044381156,
+      "correct_only_geomean_speedup_ci95": [
+        0.2091054397065347,
+        0.6668579830623064
+      ],
+      "memory_efficiency_geomean_reference_over_candidate": 1.598928548375532,
+      "memory_efficiency_tasks": 22
+    }
+  },
+  "paired": {
+    "compiled": {
+      "improved": 65,
+      "regressed": 17,
+      "mcnemar_p": 8.953883178712313e-08,
+      "difference_pp_ci95": [
+        16.243654822335024,
+        32.48730964467005
+      ],
+      "improved_task_ids": [
+        "level1/2",
+        "level1/6",
+        "level1/7",
+        "level1/10",
+        "level1/12",
+        "level1/14",
+        "level1/15",
+        "level1/16",
+        "level1/17",
+        "level1/18",
+        "level1/19",
+        "level1/24",
+        "level1/28",
+        "level1/29",
+        "level1/34",
+        "level1/35",
+        "level1/42",
+        "level1/43",
+        "level1/45",
+        "level1/46",
+        "level1/64",
+        "level1/78",
+        "level1/79",
+        "level1/80",
+        "level1/81",
+        "level1/82",
+        "level1/84",
+        "level1/90",
+        "level1/91",
+        "level1/95",
+        "level1/98",
+        "level2/2",
+        "level2/9",
+        "level2/10",
+        "level2/14",
+        "level2/19",
+        "level2/20",
+        "level2/26",
+        "level2/29",
+        "level2/30",
+        "level2/32",
+        "level2/44",
+        "level2/45",
+        "level2/47",
+        "level2/49",
+        "level2/50",
+        "level2/51",
+        "level2/53",
+        "level2/54",
+        "level2/55",
+        "level2/56",
+        "level2/57",
+        "level2/58",
+        "level2/59",
+        "level2/63",
+        "level2/74",
+        "level2/75",
+        "level2/78",
+        "level2/81",
+        "level2/87",
+        "level2/93",
+        "level2/95",
+        "level2/96",
+        "level2/97",
+        "level2/100"
+      ],
+      "regressed_task_ids": [
+        "level1/33",
+        "level1/40",
+        "level1/53",
+        "level1/62",
+        "level1/83",
+        "level1/87",
+        "level1/88",
+        "level1/92",
+        "level1/94",
+        "level2/5",
+        "level2/35",
+        "level2/37",
+        "level2/64",
+        "level2/76",
+        "level2/77",
+        "level2/85",
+        "level2/86"
+      ]
+    },
+    "correct": {
+      "improved": 19,
+      "regressed": 8,
+      "mcnemar_p": 0.052238985896110535,
+      "difference_pp_ci95": [
+        0.5076142131979695,
+        11.16751269035533
+      ],
+      "improved_task_ids": [
+        "level1/2",
+        "level1/10",
+        "level1/12",
+        "level1/17",
+        "level2/2",
+        "level2/9",
+        "level2/20",
+        "level2/24",
+        "level2/44",
+        "level2/47",
+        "level2/49",
+        "level2/50",
+        "level2/56",
+        "level2/57",
+        "level2/58",
+        "level2/59",
+        "level2/63",
+        "level2/74",
+        "level2/87"
+      ],
+      "regressed_task_ids": [
+        "level1/9",
+        "level1/40",
+        "level1/83",
+        "level1/88",
+        "level2/5",
+        "level2/35",
+        "level2/37",
+        "level2/77"
+      ]
+    },
+    "fast_gt_1x": {
+      "improved": 9,
+      "regressed": 5,
+      "mcnemar_p": 0.4239501953125,
+      "difference_pp_ci95": [
+        -1.5228426395939088,
+        6.091370558375635
+      ],
+      "improved_task_ids": [
+        "level1/12",
+        "level2/20",
+        "level2/25",
+        "level2/44",
+        "level2/47",
+        "level2/50",
+        "level2/57",
+        "level2/58",
+        "level2/74"
+      ],
+      "regressed_task_ids": [
+        "level1/83",
+        "level1/88",
+        "level2/5",
+        "level2/35",
+        "level2/77"
+      ]
+    },
+    "fast_gt_1_5x": {
+      "improved": 4,
+      "regressed": 2,
+      "mcnemar_p": 0.6875,
+      "difference_pp_ci95": [
+        -1.5228426395939088,
+        3.5532994923857872
+      ],
+      "improved_task_ids": [
+        "level1/12",
+        "level2/20",
+        "level2/57",
+        "level2/74"
+      ],
+      "regressed_task_ids": [
+        "level1/83",
+        "level1/88"
+      ]
+    }
+  },
+  "estimated_gpu_cost_usd": 12.927777777777777,
+  "jobs": [
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-generate-base",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+      "timeout": "45m",
+      "at": "2026-12-05T09:20:03.031907+00:00",
+      "id": "6b13d742dccc34da945229f2",
+      "status": "COMPLETED",
+      "running_secs": 914,
+      "usd_est": 1.2694444444444444
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-generate-v3",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+      "timeout": "45m",
+      "at": "2026-12-05T09:20:18.180463+00:00",
+      "id": "6b13d7515f905d980059fabe",
+      "status": "COMPLETED",
+      "running_secs": 885,
+      "usd_est": 1.2291666666666667
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-verify-v3",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "55m",
+      "at": "2026-12-05T09:35:39.521052+00:00",
+      "id": "6b13daebdccc34da94524205",
+      "status": "CANCELED",
+      "running_secs": 2010,
+      "usd_est": 2.7916666666666665,
+      "runtime_source": "estimated from HF start time and saved checkpoint immediately before cancellation"
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-verify-base",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "55m",
+      "at": "2026-12-05T09:35:59.884080+00:00",
+      "id": "6b13daffdccc34da945242b1",
+      "status": "CANCELED",
+      "running_secs": 1879,
+      "usd_est": 2.609722222222222,
+      "runtime_source": "estimated from HF start time and saved checkpoint immediately before cancellation"
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-tail2-base",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "35m",
+      "at": "2026-12-05T09:59:35.634864+00:00",
+      "id": "6b13e0875f905d98005a2991",
+      "status": "COMPLETED",
+      "running_secs": 838,
+      "usd_est": 1.163888888888889
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-tail1-base",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "35m",
+      "at": "2026-12-05T09:59:35.635409+00:00",
+      "id": "6b13e0875f905d98005a298f",
+      "status": "COMPLETED",
+      "running_secs": 919,
+      "usd_est": 1.2763888888888888
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-tail2-v3",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "35m",
+      "at": "2026-12-05T09:59:35.635950+00:00",
+      "id": "6b13e087dccc34da9452586d",
+      "status": "COMPLETED",
+      "running_secs": 948,
+      "usd_est": 1.3166666666666667
+    },
+    {
+      "account": "aarush323",
+      "outputs": "hf://buckets/aarush323/halo-runs",
+      "name": "rft3-kb197-tail1-v3",
+      "flavor": "h200",
+      "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+      "timeout": "35m",
+      "at": "2026-12-05T09:59:35.636381+00:00",
+      "id": "6b13e087dccc34da9452586b",
+      "status": "COMPLETED",
+      "running_secs": 915,
+      "usd_est": 1.2708333333333333
+    }
+  ]
+}

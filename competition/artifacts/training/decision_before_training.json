@@ -1,0 +1,36 @@
+{
+  "created_utc": "2026-12-04T16:10:18.958192+00:00",
+  "model": "google/gemma-4-26B-A4B-it",
+  "notes": "The recorded revision is the local tokenizer snapshot; verify the actual training and eval weight revisions before comparison.",
+  "primary_split": "family-disjoint dev with related motifs",
+  "dev_spec_sha256": "87864d631225342ae837035f83952b1b6009d0ab7da564f45654e8d0f7d5204b",
+  "first_five_baseline": {
+    "compiled": 3,
+    "correct": 1,
+    "fast": 1,
+    "thought_channel": 5,
+    "median_generated_tokens": 12763
+  },
+  "development_conditions": {
+    "seed": 42,
+    "max_new_tokens": 16384,
+    "thinking": true,
+    "mode": "final_4dist",
+    "timing": "hardened",
+    "samples_per_task": 1,
+    "baseline": "reuse saved predictions; compare by task and seed"
+  },
+  "decisions": [
+    "Inspect all first five after both generation and grading; count missing or invalid measurements explicitly.",
+    "Investigate a missing thought channel, failed extraction, collapsed token lengths, regression in compilation or multiple cap hits. A loss on five alone is not a final verdict.",
+    "If no operational defect or severe regression, evaluate subsequent frozen batches and report cumulative paired gains, losses and speed.",
+    "Before scaling, require net >=5 correct on 48 over thinking-on base, no decrease in correct-and-fast count, no domain drop greater than one of 30 sentinel items, and a fresh paired confirmation on held-out training families.",
+    "Report the 48-item singleton-family dev estimate as exploratory and leave final scoring until the candidate is fixed."
+  ],
+  "complete_eval_sha256": {
+    "on": "ea2ae7fcc9c4bc2735679d8a30701fe35711457aba98ac6cf63c2fef1f6104f0",
+    "off": "e7c45ee62117850cd47d13883aa8cf19bd5849a057e11f1f2575f2961a60ed50"
+  },
+  "local_tokenizer_revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+  "hub_model_tip_before_training": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"
+}

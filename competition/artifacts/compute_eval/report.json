@@ -1,0 +1,44 @@
+{
+  "tag": "v3-ck127-full24",
+  "problems": 24,
+  "arms": {
+    "base_think_on": {
+      "tasks": 24,
+      "extracted": 17,
+      "compiled": 14,
+      "passed": 11,
+      "compiled_pct": 58.33,
+      "passed_pct": 45.83
+    },
+    "v3_think_on": {
+      "tasks": 24,
+      "extracted": 20,
+      "compiled": 15,
+      "passed": 14,
+      "compiled_pct": 62.5,
+      "passed_pct": 58.33
+    }
+  },
+  "comparisons": [
+    {
+      "left": "base_think_on",
+      "right": "v3_think_on",
+      "field": "compiled",
+      "tasks": 24,
+      "improved": 4,
+      "regressed": 3,
+      "mcnemar_p": 1.0,
+      "significant": false
+    },
+    {
+      "left": "base_think_on",
+      "right": "v3_think_on",
+      "field": "passed",
+      "tasks": 24,
+      "improved": 5,
+      "regressed": 2,
+      "mcnemar_p": 0.453125,
+      "significant": false
+    }
+  ]
+}
